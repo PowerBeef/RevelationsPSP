@@ -1,5 +1,6 @@
 #pragma once
 #include "game.h"
+#include <string.h>
 
 enum {
 #define CUE(symbol,name,peak) SOUND_##symbol,
@@ -47,6 +48,11 @@ static inline void combat_audio(Sounds *sounds,const Game *g) {
 }
 
 static void mix(Mixer *m, const Sounds *sounds, const Pack *pack, int16_t *dst, unsigned frames) {
+    // Keep the hardware queue full while freezing every voice and envelope.
+    if (sounds->muted) {
+        memset(dst,0,frames*2*sizeof(*dst));
+        return;
+    }
     const Clip *clips=(const Clip *)(bytes(pack)+pack->effects);
     for (unsigned k=0;k<CHANNELS;k++) {
         unsigned cmd=sounds->cue[k];
@@ -104,7 +110,6 @@ static void mix(Mixer *m, const Sounds *sounds, const Pack *pack, int16_t *dst, 
             value+=sample*gain/256;
             v->position+=clip->step;
         }
-        if (sounds->muted) value=0;
         int16_t sample=value>32767?32767:value< -32768?-32768:value;
         *dst++=sample;
         *dst++=sample;

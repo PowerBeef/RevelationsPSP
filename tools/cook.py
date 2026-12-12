@@ -37,7 +37,9 @@ def etc_block(bits):
             yield tuple(min(255, max(0, c + delta)) for c in colors[half])
 
 
-def texture(tex, extra=0, limit=128, cutout=False):
+def mip(tex, extra=0, limit=128):
+    if len(tex)<20 or extra<0 or limit<8:
+        raise ValueError("truncated TEX or invalid mip")
     desc = unpack_from("<I", tex, 8)[0]
     levels, width, height = desc & 63, desc >> 6 & 8191, desc >> 19
     fmt = tex[13]
@@ -53,7 +55,57 @@ def texture(tex, extra=0, limit=128, cutout=False):
     level += extra
     if level >= levels or min(width, height) < 8 or width % 8 or height % 8:
         raise ValueError("no suitable mip")
-    p = 16 + 4*levels + unpack_from("<I", tex, 16+level*4)[0]
+    header=16+4*levels
+    if header>len(tex) or width&(width-1) or height&(height-1):
+        raise ValueError("invalid TEX extent")
+    offsets=unpack_from(f"<{levels}I",tex,16)
+    if offsets[0] or any(a>=b for a,b in zip(offsets,offsets[1:])):
+        raise ValueError("invalid TEX mip offsets")
+    p=header+offsets[level]
+    end=header+offsets[level+1] if level+1<levels else len(tex)
+    if end>len(tex) or p+width*height//(2 if fmt==11 else 1)>end:
+        raise ValueError("truncated TEX mip")
+    return width,height,fmt,p
+
+
+def decode(tex,extra=0,limit=8192):
+    """Full RGB and independent A4, before platform quantization."""
+    w,h,fmt,p=mip(tex,extra,limit)
+    pixels=bytearray(w*h*3)
+    coverage=bytearray([15])*(w*h)
+    for y in range(0,h,8):
+        for x in range(0,w,8):
+            for quadrant in range(4):
+                if fmt==12:
+                    alpha,=unpack_from("<Q",tex,p)
+                    p+=8
+                for i,rgb in enumerate(etc_block(unpack_from("<Q",tex,p)[0])):
+                    j=(y+4*(quadrant//2)+i//4)*w+x+4*(quadrant%2)+i%4
+                    pixels[3*j:3*j+3]=bytes(rgb)
+                    if fmt==12:
+                        coverage[j]=(alpha>>(4*((i%4)*4+i//4)))&15
+                p+=8
+    return w,h,pixels,coverage
+
+
+def swizzle_t4(coverage,width,height):
+    """Pack low-nibble-first, 16 bytes by 8 rows per PSP swizzle tile."""
+    if (width<=0 or height<=0 or width%32 or height%8 or
+            len(coverage)!=width*height):
+        raise ValueError("bad T4 dimensions")
+    result=bytearray(width*height//2)
+    for y in range(height):
+        for x in range(0,width,2):
+            a,b=coverage[y*width+x:y*width+x+2]
+            if a>15 or b>15:
+                raise ValueError("not a 4-bit sample")
+            dest=((y//8)*(width//32)+x//32)*128+(y%8)*16+x%32//2
+            result[dest]=a|b<<4
+    return result
+
+
+def texture(tex, extra=0, limit=128, cutout=False):
+    width,height,fmt,p=mip(tex,extra,limit)
     # Both PICA macrotiles and a PSP swizzled 16-bit tile cover 8x8 texels.
     # Hair cards and netting use coverage. Other base maps can encode
     # material parameters in A4 and must stay opaque.

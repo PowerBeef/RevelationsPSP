@@ -1,0 +1,219 @@
+"""Render non-timed art fixtures on a clean disposable stick."""
+import argparse
+from array import array
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import replay
+
+ROOT=Path("build/galleries")
+ROUTE=(460,858,1224,1481,1751,1802,1961,1967,2334,2563)
+VIEWS = ("deck pause map walk run back sidestepL sidestepR left right focus drop released opening first grip clear".split()+
+         "attack prompt1 damage prompt3 release1 escape release3 defeat late kick fire2 fire3".split()+
+         [f"portal{i:02}" for i in range(12)]+[f"bend{i:02}" for i in range(1,9)]+
+         [f"route{i:04}" for i in ROUTE]+[f"reverse{i:04}" for i in ROUTE if 1224<=i<=1967]+
+         [f"route{i:04}" for i in range(1177,1241) if i not in (1188,1224)]+
+         "portrait swing land settle floor impact recoil links slump openable".split()+
+         [f"route{i:04}" for i in range(456,479) if i in (464,470) or not i%3]+
+         [f"fan{tick:03}" for tick in (0,3,13,238,239,240)]+
+         ("intro rail stairs crates lock landing fabric nearFan rowFans passage store lower dining "
+          "zoneBefore zoneEdge zoneAfter galley").split())
+
+
+def captured_views(folder):
+    # The earlier 137-view manifest predates settings.json. Require that
+    # complete, ordered list and hashes. A partially written current run
+    # must never be silently interpreted as an older, shorter capture.
+    proof=folder/"gallery.json"
+    if proof.is_file():
+        data=json.loads(proof.read_text())
+        profile=(folder/"settings.json").is_file()
+        earlier=147 if profile else 137
+        # New runs explicitly record their required count, even if a
+        # capture was interrupted just after the earlier set of frames.
+        if (profile==("profile" in data) and "required_views" not in data and len(VIEWS)>earlier
+                and list(data.get("frames",{}))==VIEWS[:earlier]):
+            return VIEWS[:earlier]
+    return VIEWS
+
+
+def colors(raw):
+    data=raw.read_bytes()
+    if len(data)!=512*272*2:
+        raise ValueError(f"truncated framebuffer {raw}")
+    pixels=array("H",b"".join(data[i:i+960] for i in range(0,len(data),1024)))
+    if sys.byteorder!="little":
+        pixels.byteswap()
+    return pixels
+
+
+def check_fans(stick,coverage):
+    # The name plate times out during this sequence. Compare only the
+    # two visible shafts, clear of the HUD, with identical camera and pose.
+    def shafts(tick):
+        image=colors(stick/f"fan{tick:03}.raw")
+        return tuple(b"".join(image[480*y+x:480*y+x+128].tobytes()
+                              for y in range(66,202)) for x in (96,256))
+
+    start=shafts(0)
+    if shafts(240)!=start:
+        raise ValueError("cargo fan loop discontinuity")
+    for tick in (3,13):
+        for n,(before,after) in enumerate(zip(start,shafts(tick))):
+            changed=sum(a!=b for a,b in zip(before,after))
+            if (coverage and changed) or (not coverage and changed<100):
+                raise ValueError(f"unexpected fan motion in shaft {n} at {tick}")
+
+
+def evidence(folder):
+    fields=(folder/"identity.txt").read_text().split()
+    if (len(fields)!=6 or fields[4] not in ("software","accelerated") or
+        not all(re.fullmatch(r"[0-9a-f]{64}",fields[i]) for i in (1,2,3,5))):
+        raise ValueError("incomplete gallery identity")
+    frames={}
+    coverage=fields[0] in ("gallery-ids","gallery-ids-full")
+    proof=dict(identity=fields,frames=frames)
+    settings=folder/"settings.json"
+    if settings.is_file():
+        proof["profile"]=json.loads(settings.read_text())
+    if coverage:
+        path=folder/"stick/surfaces.txt"
+        labels=[tuple(map(int,row.split())) for row in path.read_text().splitlines()]
+        palette={v for v,key in labels}
+        if (len(labels)!=len(palette) or len(labels)!=len({key for v,key in labels})
+                or len(labels)<7 or 0 in palette):
+            raise ValueError("incomplete world surface table")
+        proof["surfaces"]=replay.digest(path)
+        observed=set()
+    views=captured_views(folder)
+    if len(views)>147:
+        proof["required_views"]=len(views)
+    for view in views:
+        raw=folder/"stick"/(view+".raw")
+        if coverage:
+            ids=set(colors(raw))-{0}
+            if not ids or ids-palette:
+                raise ValueError(f"missing or unexpected surface id in {view}")
+            observed.update(ids)
+        else:
+            replay.check_frame(raw)
+        frames[view]=replay.digest(raw)
+    if "fan240" in views:
+        check_fans(folder/"stick",coverage)
+    if coverage and len(observed)<7:
+        raise ValueError("incomplete world coverage")
+    return proof
+
+
+def compare(optimized,full):
+    folders=[ROOT/replay.run_path(n).name for n in (optimized,full)]
+    keys=[]
+    tables=[]
+    profiles=[]
+    views=[]
+    for folder in folders:
+        proof=evidence(folder)
+        path=folder/"gallery.json"
+        if path.is_file():
+            if json.loads(path.read_text())!=proof:
+                raise ValueError(f"gallery changed after capture in {folder}")
+        elif "profile" in proof:
+            raise ValueError(f"incomplete gallery in {folder}")
+        else:
+            print("Older gallery without per-frame hashes",folder)
+        keys.append(proof["identity"])
+        views.append(list(proof["frames"]))
+        tables.append(proof.get("surfaces"))
+        profiles.append(proof.get("profile"))
+    if (keys[0][0] not in ("gallery","gallery-ids") or keys[1][0]!=keys[0][0]+"-full" or
+            keys[0][1]==keys[1][1] or tables[0]!=tables[1] or profiles[0]!=profiles[1] or
+            keys[0][2:]!=keys[1][2:] or views[0]!=views[1]):
+        raise ValueError("compare matching optimized and full-world builds")
+    failures={}
+    maximum=[0]*3
+    for view in views[0]:
+        a,b=[colors(d/"stick"/(view+".raw")) for d in folders]
+        if a==b:
+            continue
+        failures[view]=0
+        for x,y in zip(a,b):
+            if x==y:
+                continue
+            failures[view]+=1
+            for i,(shift,mask) in enumerate(((0,31),(5,63),(11,31))):
+                maximum[i]=max(maximum[i],abs(((x>>shift)&mask)-((y>>shift)&mask)))
+    if failures:
+        raise ValueError(f"{sum(failures.values())} of {len(views[0])*480*272} visible pixels "
+                         f"differ in {len(failures)} views, largest RGB565 steps {maximum}. "
+                         f"First differences {list(failures.items())[:6]}")
+    print(len(views[0]),"matched native fixtures with and without cell rejection")
+
+
+def generate(name,emulator,mode='gallery',accelerated=False):
+    command=shutil.which(emulator)
+    if not command:
+        raise ValueError("set PPSSPP to the PPSSPPSDL executable")
+    root=ROOT/replay.run_path(name).name
+    root.mkdir(parents=True)
+    stick=root/"stick"
+    ini=replay.profile(stick,accelerated=accelerated)
+    settings=replay.settings(accelerated)
+    (root/"settings.json").write_text(json.dumps(settings,indent=2)+"\n")
+    app=Path("build")/mode/"EBOOT.PBP"
+    pack=replay.PACK.read_bytes()
+    exe=replay.verify_pbp(app,pack,replay.pages.validate(pack))
+    source=replay.source_id()
+    renderer="accelerated" if accelerated else "software"
+    (root/"identity.txt").write_text(f"{mode} {exe} {replay.digest(replay.PACK)} {source} "
+                                     f"{renderer} {replay.digest(Path(command))}\n")
+    with (root/"run.log").open("xb") as log:
+        subprocess.run([command,"--windowed","--pause-menu-exit","--memstick",stick.absolute(),
+                        app.absolute()],stdout=log,stderr=subprocess.STDOUT,check=True)
+    replay.verify_profile(ini,accelerated=accelerated)
+    if (exe!=replay.digest(app) or source!=replay.source_id() or
+            (root/"identity.txt").read_text().split()[2]!=replay.digest(replay.PACK)):
+        raise ValueError("build changed while recording gallery")
+    # Convert the ordered raw sequence with one decoder. Only visible pixels
+    # are exported. Keep the original pitch and buffers for exact comparisons.
+    proof=evidence(root)
+    args=["ffmpeg","-v","error","-f","rawvideo","-s","512x272","-pix_fmt","bgr565le",
+          "-i","pipe:0","-vf","crop=480:272:0:0","-start_number","1",root/"still-%03d.png"]
+    with subprocess.Popen(args,stdin=subprocess.PIPE) as batch:
+        for view in VIEWS:
+            batch.stdin.write((stick/(view+".raw")).read_bytes())
+        batch.stdin.close()
+        if batch.wait():
+            raise subprocess.CalledProcessError(batch.returncode,args)
+    for i,view in enumerate(VIEWS,1):
+        (root/f"still-{i:03}.png").rename(root/(view+".png"))
+    if mode=="gallery-vector":
+        positions,error=(stick/"skin.txt").read_text().split()
+        if int(positions)<10000 or not 0<=float(error)<=.00001:
+            raise ValueError(f"VFPU position check failed {positions} vertices, {error} m")
+        print(positions,"checked against scalar skinning, peak error",error,"m")
+    if proof!=evidence(root):
+        raise ValueError("gallery changed while exporting stills")
+    (root/"gallery.json").write_text(json.dumps(proof,indent=2)+"\n")
+    print(len(VIEWS),"non-timed native fixtures in",root)
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run",default="")
+    parser.add_argument("--emulator",default=replay.EMU)
+    parser.add_argument("--accelerated",action="store_true")
+    parser.add_argument("--build",default="gallery",choices=("gallery","gallery-full","gallery-raw",
+                        "gallery-ids","gallery-ids-full","gallery-small",
+                        "gallery-vector","gallery-scalar","gallery-rigid","gallery-compact","gallery-matte"))
+    parser.add_argument("--compare",nargs=2,metavar=("OPTIMIZED","FULL"))
+    args=parser.parse_args()
+    try:
+        if args.compare:
+            compare(*args.compare)
+        else:
+            generate(args.run or replay.timestamp(),args.emulator,args.build,args.accelerated)
+    except (ValueError,OSError,subprocess.CalledProcessError) as error:
+        sys.exit(f"Gallery failed. {error}")

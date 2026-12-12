@@ -211,8 +211,8 @@ def cue_times(root, pack, matcher, name, rate, *flags):
     size=rate//10+1
     with pack.open("rb") as f:
         header=struct.unpack("<4s14I",f.read(60))
-        if header[0]!=b"EP04":
-            raise ValueError("expected the EP04 cue table")
+        if header[0]!=b"EP15":
+            raise ValueError("expected the EP15 cue table")
         f.seek(header[-1]+list(CUES).index(name)*12)
         data,count,step=struct.unpack("<3I",f.read(12))
         if step!=round(rate*65536/44100) or count<size:

@@ -88,10 +88,13 @@ def compare(a,b,margin):
                 psnr_db=round(10*log10(255**2/mse),3) if mse else "exact"),heat
 
 
-def playback(video,out):
-    if not video or not video.is_file() or not video.with_name("timing.csv").is_file():
+def playback(video,out,clocks=None):
+    if not video or not video.is_file():
         return ""
-    with video.with_name("timing.csv").open(newline="") as f:
+    clocks=clocks or video.parent
+    if not (clocks/"timing.csv").is_file():
+        return ""
+    with (clocks/"timing.csv").open(newline="") as f:
         rows=[[float(r["start_s"]),float(r["end_s"]),r["speed_pct"],r["game_fps"],
                int(r["video_frames"]),r["flags"]] for r in csv.DictReader(f)]
     if not rows:
@@ -99,8 +102,8 @@ def playback(video,out):
     template=Path(__file__).with_name("playback.html").read_text()
     payload=json.dumps(rows,allow_nan=False,separators=(",",":")).replace("<",r"\u003c")
     bursts=[]
-    if video.with_name("qte.csv").is_file():
-        with video.with_name("qte.csv").open(newline="") as f:
+    if (clocks/"qte.csv").is_file():
+        with (clocks/"qte.csv").open(newline="") as f:
             for i,r in enumerate(csv.DictReader(f),1):
                 start=float(r["approx_start_s"])
                 bursts.append(f'<p><a data-event="burst" data-offset="{start}" href="{quote(os.path.relpath(video,out))}#t={start}">Burst {i}</a>'
@@ -226,7 +229,7 @@ def baseline_view(root,prior,item,images,margin,out):
             f'{item["visual"]["mae"]:.3f}</p></figure>')
 
 
-def generate(psp,ref,out,margin=32,video=None,clips=None,baseline=None):
+def generate(psp,ref,out,margin=32,video=None,clips=None,baseline=None,clocks=None):
     if not 0<=margin<H//2-1:
         raise ValueError("invalid HUD margin")
     prior={}
@@ -322,7 +325,7 @@ th:first-child{text-align:left}thead,tbody tr:nth-child(even){background:#10202c
 """ +f"<strong>{summary}</strong> · Compare landmarks by eye. Views are approximate and can differ in pose and angle."
     +f"<p>400 × 240 upper screen · PSP center crop · {margin} rows masked at each edge for metrics. "
     +"Luma and edge strength use 8-bit values. Gameplay deltas subtract Azahar from PSP. "
-    +"Headings use PSP simulation time. Video offsets include retries and pauses. Only aligned game clocks contribute to time deltas. An absent measurement carries no score.</p>"+highlight+media+timing_table(windows)+playback(video,out)+"".join(cards)+"</html>")
+    +"Headings use PSP simulation time. Video offsets include retries and pauses. Only aligned game clocks contribute to time deltas. An absent measurement carries no score.</p>"+highlight+media+timing_table(windows)+playback(video,out,clocks)+"".join(cards)+"</html>")
     print(summary,out/"index.html")
     return data
 

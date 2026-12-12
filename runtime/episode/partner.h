@@ -53,7 +53,8 @@ static bool partner_step(Game *g,const Pack *p,Point2 b) {
     for (unsigned i=0;i<sizeof dirs/sizeof dirs[0];i++) {
         Agent trial=*a;
         float c=dirs[i].x,s=dirs[i].z;
-        approach(p,6,&trial,a->x+dx*c-dz*s,a->z+dz*c+dx*s,.071f);
+        approach(p,6,&trial,a->x+dx*c-dz*s,a->z+dz*c+dx*s,.071f,
+                 cycle_metres(p,p->partner,MOTION_AIM_WALK));
         if (!trial.moving ||
             squared(trial.x-g->pos.x,trial.z-g->pos.z)<=fminf(j2,.70f*.70f) ||
             squared(trial.x-e->x,trial.z-e->z)<=fminf(e2,.93f*.93f)) continue;

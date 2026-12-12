@@ -42,7 +42,7 @@ static bool resume_fight(Game *g,const Pack *p,Progress pos,unsigned ammo,unsign
     return true;
 }
 
-static bool approach(const Pack *p, unsigned room, Agent *a, float x, float z, float speed) {
+static bool approach(const Pack *p, unsigned room, Agent *a, float x, float z, float speed,float cycle) {
     float dx=x-a->x,dz=z-a->z,d=sqrtf(squared(dx,dz));
     a->moving=false;
     if (d<.001f) return true;
@@ -52,7 +52,7 @@ static bool approach(const Pack *p, unsigned room, Agent *a, float x, float z, f
     if (!legal(p,loc,&y) || fabsf(y-a->y)>.36f) return false;
     a->x=loc.x; a->z=loc.z; a->y=y;
     a->yaw=atan2f(dx,-dz);
-    a->stride+=d*k/1.44f;
+    a->stride+=d*k/cycle;
     a->stride-=floorf(a->stride);
     a->moving=true;
     return d<=speed;
@@ -62,10 +62,11 @@ static Point2 detour(const Pack *p,const Agent *a,Progress goal,bool partner);
 // Parker retraces walkable positions until he goes ahead to the grate.
 static void follow(Game *g, const Pack *p) {
     Agent *a=&g->parker;
+    float cycle=cycle_metres(p,p->partner,MOTION_RUN);
     if (g->pos.room==6 && (g->stage==QUIET || g->stage==REVEAL)) {
-        if (!approach(p,6,a,lookout.x,lookout.z,.095f) && !a->moving) {
+        if (!approach(p,6,a,lookout.x,lookout.z,.095f,cycle) && !a->moving) {
             Point2 b=detour(p,a,(Progress){.x=lookout.x,.z=lookout.z,.room=6},true);
-            approach(p,6,a,b.x,b.z,.095f);
+            approach(p,6,a,b.x,b.z,.095f,cycle);
         }
         if (!a->moving) a->yaw=atan2f(drain.x-a->x,a->z-drain.z);
         return;
@@ -87,7 +88,7 @@ static void follow(Game *g, const Pack *p) {
     a->moving=false;
     if (g->length>13) {
         Point2 b=g->trail[(g->head+49-g->length)%48];
-        if (approach(p,g->pos.room,a,b.x,b.z,.13f)) --g->length;
+        if (approach(p,g->pos.room,a,b.x,b.z,.13f,cycle)) --g->length;
     }
     if (!a->moving) a->yaw=g->pos.yaw;
 }
@@ -206,12 +207,13 @@ static void player_action(Game *g,Command cmd,float d,bool clear) {
 static void enemy_action(Game *g,const Pack *p,Command cmd,float d,bool clear) {
     Agent *e=&g->ooze;
     Progress j=g->pos;
+    float cycle=cycle_metres(p,p->enemy,MOTION_WALK);
     if (g->stage==WINDUP) {
         float dx=e->x-j.x,dz=e->z-j.z;
         float facing=-dx*sinf(e->yaw)+dz*cosf(e->yaw);
         // Commit to the direction at windup. A retreat or sidestep can evade it.
         if (g->timer && clear && facing>.74f*d && d>1.02f)
-            approach(p,6,e,e->x+sinf(e->yaw),e->z-cosf(e->yaw),g->slash?.033f:.054f);
+            approach(p,6,e,e->x+sinf(e->yaw),e->z-cosf(e->yaw),g->slash?.033f:.054f,cycle);
         if (g->timer) return;
         if (clear && d<(g->slash?1.62f:1.36f) && facing>(g->slash?.32f:.70f)*d) {
             if (!g->slash) { latch(g,p,cmd); return; }
@@ -238,10 +240,10 @@ static void enemy_action(Game *g,const Pack *p,Command cmd,float d,bool clear) {
             g->timer=g->slash?SWIPE_REACH:GRAB_REACH;
         } else {
             float speed=g->escapes?.028f:.046f;
-            if (clear) approach(p,6,e,j.x,j.z,speed);
+            if (clear) approach(p,6,e,j.x,j.z,speed,cycle);
             if (!e->moving) {
                 Point2 b=detour(p,e,j,false);
-                approach(p,6,e,b.x,b.z,speed);
+                approach(p,6,e,b.x,b.z,speed,cycle);
             }
         }
     } else if (!g->timer) g->stage=PURSUE;

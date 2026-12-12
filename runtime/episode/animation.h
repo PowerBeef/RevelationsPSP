@@ -30,6 +30,9 @@ static inline Pose animate(const Game *g,const Rig *rig,int role) {
         if (g->stage==REVEAL && (!role || !a->moving))
             return (Pose){MOTION_REVEAL,REVEAL_TICKS-g->timer};
         if (!role) {
+            if (g->release>LOCK_FRAMES-SHOT_TICKS)
+                return (Pose){MOTION_FIRE,(LOCK_FRAMES-g->release)*21.f/SHOT_TICKS};
+            if (g->lock_focus) return cycle(rig,MOTION_BRACE,g->tick/60.f);
             if (g->fell || g->action) return (Pose){MOTION_HIT,g->fell?17:HURT_TICKS-g->action};
             if (g->blade) return (Pose){MOTION_CLOSE,BLADE_TICKS-g->blade};
             if (g->reload && !g->recoil) return (Pose){MOTION_RELOAD,RELOAD_TICKS-g->reload};
@@ -39,7 +42,7 @@ static inline Pose animate(const Game *g,const Rig *rig,int role) {
                 if (g->motion>.1f) return cycle(rig,g->gait,g->stride);
                 return cycle(rig,MOTION_BRACE,g->tick/60.f);
             }
-            if (g->motion>.1f) return cycle(rig,g->running?MOTION_RUN:MOTION_WALK,g->stride);
+            if (g->motion>.1f) return cycle(rig,gait_clip(g,false),g->stride);
         } else {
             if (g->partner_recoil) return (Pose){MOTION_FIRE,(SHOT_TICKS-g->partner_recoil)*21.f/SHOT_TICKS};
             if (a->moving) return cycle(rig,fighting(g)?MOTION_AIM_WALK:MOTION_RUN,a->stride);
@@ -54,16 +57,22 @@ static inline Pose animate(const Game *g,const Rig *rig,int role) {
 
 typedef struct {
     Matrix current[MAX_BONES],from[MAX_BONES];
-    unsigned tick,clip,transition;
+    unsigned tick,clip;
+    float frame;
+    uint8_t transition;
     bool valid;
 } ActorPose;
 
 static inline void evaluate_pose(ActorPose *state,const Game *g,const Pack *p,int role) {
     const Rig *rig=rig_at(p,role==0?p->actor:role==1?p->partner:p->enemy);
     Pose pose=animate(g,rig,role);
-    if (state->valid && state->tick==g->tick && state->clip==pose.id) return;
+    // A hatch fade advances the chain and recoil with locomotion frozen.
+    // Reuse a palette only for the same sample of the same clip.
+    if (state->valid && state->tick==g->tick && state->clip==pose.id &&
+        state->frame==pose.frame) return;
     if (!state->valid || state->tick+1!=g->tick ||
-        (!role && g->focused && pose.id==MOTION_FIRE && state->clip!=MOTION_FIRE)) {
+        (!role && g->lock_focus && pose.id!=state->clip) ||
+        (!role && (g->focused || g->release) && pose.id==MOTION_FIRE && state->clip!=MOTION_FIRE)) {
         state->transition=0;
     } else if (pose.id!=state->clip || (pose.id==MOTION_CLOSE && pose.frame==0)) {
         for (unsigned i=0;i<rig->bones;i++) state->from[i]=state->current[i];
@@ -72,6 +81,7 @@ static inline void evaluate_pose(ActorPose *state,const Game *g,const Pack *p,in
     state->valid=true;
     state->tick=g->tick;
     state->clip=pose.id;
+    state->frame=pose.frame;
     palette(p,rig,pose,state->current);
     if (state->transition) {
         interpolate(state->current,state->current,state->from,rig->bones,state->transition*.25f);

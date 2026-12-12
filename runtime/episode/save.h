@@ -12,7 +12,7 @@ typedef struct {
 } Record;
 _Static_assert(sizeof(Record)==40 && offsetof(Record,ammo)==32 && sizeof(float)==4,"checkpoint layout");
 
-static uint32_t checksum(const Record *r, size_t length) {
+static uint32_t checksum(const void *r, size_t length) {
     uint32_t h=2166136261u;
     const unsigned char *data=(const unsigned char*)r;
     for (size_t i=0; i<length; i++) h=(h^data[i])*16777619u;

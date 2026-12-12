@@ -22,10 +22,10 @@ def rows(file):
         return list(csv.DictReader(stream))
 
 
-def validate(root, reference):
-    pairs=(root/"route.txt").read_text().split()
-    result=dict(zip(pairs[::2],map(int,pairs[1::2]),strict=True))
+def check_recording(root, result):
+    """Raw capture and retry checks that need no Azahar input."""
     if (result["room"]!=6 or any(result[k]!=1 for k in ("done","audio","saved")) or
+            result["missed_frames"]<=0 or result["frames"]<=0 or result["samples"]<=0 or
             result["video_frames"]!=result["frames"] or result["missed_frames"]!=result["missed_written"]):
         raise ValueError("unsuccessful focused replay")
     for key,file in (("frames","encounter"),("missed_frames","miss")):
@@ -41,13 +41,23 @@ def validate(root, reference):
         [int(m["taps"]) for m in miss]!=[0,1,1,0] or miss[3]["hp"]!="100" or
         miss[3]["ammo"]!=miss[0]["ammo"] or miss[1]["hp"]!="0"):
         raise ValueError("expected held-button failure and inventory-preserving retry")
+    frames=[int(m["frame"]) for m in miss]
+    if frames!=sorted(set(frames)) or frames[0]<1 or frames[-1]!=result["missed_frames"]:
+        raise ValueError("unexpected failure trace timing")
+    return miss
+
+
+def validate(root, reference):
+    pairs=(root/"route.txt").read_text().split()
+    result=dict(zip(pairs[::2],map(int,pairs[1::2]),strict=True))
+    miss=check_recording(root,result)
     fail_ticks=int(miss[1]["frame"])-int(miss[0]["frame"])
     observed=reference["timeout"]["reference_s"]
     if observed is None or abs(fail_ticks/RATE-observed)>.1:
         raise ValueError("timeout does not match the measured prompt")
     events=rows(root/"events.csv")
     trace=rows(root/"fight.csv")
-    if (events[0]["event"]!="fire" or float(events[0]["seconds"])!=0 or
+    if (not events or events[0]["event"]!="fire" or float(events[0]["seconds"])!=0 or
             events[-1]["event"]!="victory" or len(trace)!=result["frames"]):
         raise ValueError("incomplete encounter")
     index={row["event"]:round(float(row["seconds"])*RATE) for row in events}
@@ -158,12 +168,12 @@ def audio(root, start):
     return ["-f","s16le","-ar","44100","-ac","2","-ss",str(start),"-i",root/"audio.s16le"]
 
 
-def render(root, take, out, report, trace, proof, result, failure=False):
+def render(root, take, out, report, trace, proof, result, failure=False, clocks=None):
     first=(proof["failed_start_frame"]-1) if failure else 0
     frames=(result["missed_frames"] if failure else result["frames"])-first
     stamp=report["timeout"]["begin_s"] if failure else report["anchors"]["fire"]
     sound=(first/RATE if failure else result["audio_start"]/44100)
-    intervals=rows(take/"timing.csv")
+    intervals=rows((clocks or take)/"timing.csv")
     if not clock(intervals,stamp,stamp+frames/RATE):
         raise ValueError("clip includes an unreviewable Azahar interval")
     ends=[float(r["end_s"]) for r in intervals]
@@ -198,19 +208,14 @@ def check_encode(path, frames, size):
         raise ValueError(f"incorrect video frames or audio duration in {path}")
 
 
-def main():
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root",type=Path,default=Path("build/encounter/stick"))
-    parser.add_argument("--out",type=Path,default=Path("build/encounter"))
-    args=parser.parse_args()
-    root,out=args.root,args.out
+def generate(root, out, report, clocks=None):
     out.mkdir(exist_ok=True,parents=True)
     take=Path("build/take")
-    report=json.loads(Path("build/azahar/encounter.json").read_text())
     result,trace,proof=validate(root,report)
-    print(proof,flush=True)
+    print(f"Focused replay · {proof['frames']} winning frames, {proof['missed_frames']} failure frames, "
+          f"{len(proof['support_ticks'])} assists, {len(proof['close_hit_ticks'])} contacts",flush=True)
     for failure in (True,False):
-        render(root,take,out,report,trace,proof,result,failure)
+        render(root,take,out,report,trace,proof,result,failure,clocks)
     subprocess.run(["ffmpeg","-v","error","-y",*raw(root,"encounter",0),*audio(root,result["audio_start"]/44100),
                     "-vf","crop=480:272:0:0","-t",str(len(trace)/RATE),*ENCODE,out/"psp.mp4"],check=True)
     check_encode(out/"comparison.mp4",len(trace),(WIDTH,HEIGHT+432))
@@ -223,4 +228,8 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root",type=Path,default=Path("build/encounter/stick"))
+    parser.add_argument("--out",type=Path,default=Path("build/encounter"))
+    args=parser.parse_args()
+    generate(args.root,args.out,json.loads(Path("build/azahar/encounter.json").read_text()))

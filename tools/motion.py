@@ -121,27 +121,34 @@ def skeleton(mod):
     return bones
 
 
+def channels(b,bank,slot):
+    if (len(b)<8 or b[:6]!=b"LMT\0C\0" or not 0<=slot<read("<H",b,6)[0] or
+            8+(slot+1)*4>len(b)):
+        raise ValueError(f"invalid LMT v67 bank or slot {bank}.{slot}")
+    header=read("<I",b,8+slot*4)[0]
+    if not header or header+16>len(b):
+        raise ValueError(f"missing {bank}.{slot}")
+    off,count,duration,_=read("<4I",b,header)
+    if not 1<=duration<=1024 or not count or off+36*count>len(b):
+        raise ValueError("invalid clip bounds")
+    tracks={}
+    for p in range(off,off+36*count,36):
+        channel,bone=b[p+1],b[p+3]
+        if channel in (0,1,2) or (bone,channel)==(255,4):
+            tracks[bone,channel]=(track(b,p),duration)
+    return tracks,duration
+
+
 def curves(assets, name, recipe):
     tracks = {}
     for bank,slot in sources(name,recipe):
-        b=assets[bank,"LMT"]
-        if b[:6]!=b"LMT\0C\0" or slot>=read("<H",b,6)[0]:
-            raise ValueError(f"invalid LMT v67 bank or slot {bank}.{slot}")
-        header=read("<I",b,8+slot*4)[0]
-        if not header:
-            raise ValueError(f"missing {bank}.{slot}")
-        off,count,duration,_=read("<4I",b,header)
-        if not 1<=duration<=1024 or off+36*count>len(b):
-            raise ValueError("invalid clip bounds")
-        for p in range(off,off+36*count,36):
-            channel,bone=b[p+1],b[p+3]
-            if channel in (0,1,2) or (bone,channel)==(255,4):
-                tracks[bone,channel]=(track(b,p),duration)
+        layer,duration=channels(assets[bank,"LMT"],bank,slot)
+        tracks.update(layer)
     # The last layer sets playback length. Earlier layers share its phase.
     return tracks,duration
 
 
-def frame(bones,tracks,phase,paired):
+def frame(bones,tracks,phase,paired,*,keep_root=False):
     world=[]
     def value(bone,channel,fallback):
         if (bone,channel) not in tracks:
@@ -168,15 +175,38 @@ def frame(bones,tracks,phase,paired):
         world.append(tuple(tuple(sum(row[i]*col[i] for i in range(3))*s
                         for col,s in zip(zip(*relative),scale))+(pos,)
                         for row,pos in zip(base,transform(base,origin))))
-    # Matrices map bind-pose metres to actor-local metres. The first MOD
-    # node is the common origin and is excluded from mesh weight indices.
+    # Actors exclude the common origin. A prop has visible root vertices
+    # and can have several independent trees, all indexed in MOD order.
     out=[]
-    for (_,_,_,(x,y,z)),mat in zip(bones[1:],world[1:]):
+    first=0 if keep_root else 1
+    for (_,_,_,(x,y,z)),mat in zip(bones[first:],world[first:]):
         for a,b,c,d in mat:
             out.extend((a,b,c,(d-a*x-b*y-c*z)*.01))
     if not all(map(isfinite,out)):
         raise ValueError("non-finite animation transform")
     return pack(f"<{len(out)}f",*out),pack("<2f",tx*.01,tz*.01)
+
+
+GAITS={"WALK","RUN","BACK","LEFT","RIGHT","AIM_WALK","AIM_BACK","AIM_LEFT","AIM_RIGHT"}
+
+
+def cycle_metres(symbol,tracks):
+    """Full lower-body loop from the root channel, independent of the upper layer."""
+    if symbol not in GAITS:
+        return 0.
+    if (255,4) not in tracks:
+        raise ValueError(f"missing travel track for {symbol}")
+    keys,end=tracks[255,4]
+    x,y,z,*_=keys[0][1]
+    tx,_,tz,*_=keys[-1][1]
+    dx,dz=(tx-x)*.01,(tz-z)*.01
+    length=sqrt(dx*dx+dz*dz)
+    # The model is turned by pi for the shoulder camera. Right is local -X.
+    direction=symbol.removeprefix("AIM_")
+    signed={"BACK":-dz,"LEFT":dx,"RIGHT":-dx}.get(direction,dz)
+    if keys[-1][0]!=end or not .5<length<5 or signed<.9*length:
+        raise ValueError(f"inconsistent root motion for {symbol}")
+    return length
 
 
 def rig(assets,name,append):
@@ -185,7 +215,7 @@ def rig(assets,name,append):
     header=bytearray(pack("<II3f",len(bones)-1,head-1,*(x*.01 for x in bones[head][3])))
     for symbol,recipes in MOTIONS.items():
         if not recipes[name]:
-            header.extend(bytes(12))
+            header.extend(bytes(16))
             continue
         tracks,count=curves(assets,name,recipes[name])
         paired=symbol in PAIRED
@@ -196,8 +226,77 @@ def rig(assets,name,append):
             m,r=frame(bones,tracks,f/max(1,count-1),paired)
             matrices.extend(m)
             path.extend(r)
-        header.extend(pack("<3I",count,append(matrices),append(path) if paired else 0))
+        header.extend(pack("<3If",count,append(matrices),append(path) if paired else 0,
+                           cycle_metres(symbol,tracks)))
     return append(header)
+
+
+PAIR=255
+
+
+def joints_at(data,offset=0,bones=32):
+    """Validate the EP15 pair/quad layout and return the active palette."""
+    a,b,c,d=read("4B",data,offset+12)
+    if max(a,b)>=bones:
+        raise ValueError("invalid actor palette")
+    if c==PAIR:
+        weight,=read("<f",data,offset+28)
+        if d!=PAIR or not 0<=weight<=1:
+            raise ValueError("invalid two-joint weight")
+        return {a,b} if weight else {a}
+    weights=read("4B",data,offset+28)
+    if max(c,d)>=bones or min(weights[:3])==0 or sum(weights)!=255:
+        raise ValueError("invalid additional actor weights")
+    return {a,b,c,d} if weights[3] else {a,b,c}
+
+
+def compact(data,indices):
+    """Collapse byte-identical vertices only. UV and normal seams reuse XYZ
+    through an earlier vertex with exactly the same joints and weights.
+    """
+    if not data or len(data)%32:
+        raise ValueError("invalid bind stream")
+    unique={}
+    ids=[]
+    position={}
+    reuse=[]
+    joints=set()
+    for offset in range(0,len(data),32):
+        v=bytes(data[offset:offset+32])
+        i=unique.setdefault(v,len(unique))
+        ids.append(i)
+        if i==len(reuse):
+            reuse.append(position.setdefault(v[12:],i))
+            joints.update(joints_at(v))
+    if len(ids)>65535 or not indices or len(indices)>65535 or min(indices)<0 or max(indices)>=len(ids):
+        raise ValueError("actor index range")
+    rigid=next(iter(joints))+1 if len(joints)==1 else 0
+    return b"".join(unique),[ids[i] for i in indices],reuse,rigid
+
+
+def shade_links(data,reuse):
+    """Byte 11 links an already lit normal in this same draw.
+
+    Zero computes the color locally. Distances 1..254 point backwards.
+    255 reuses the position lookup for long UV seams. No floats are rounded.
+    """
+    if len(data)!=32*len(reuse):
+        raise ValueError("expected one alias per bind vertex")
+    out=bytearray(data)
+    last={}
+    for i,ref in enumerate(reuse):
+        offset=i*32
+        if not 0<=ref<=i or data[offset+11]:
+            raise ValueError("invalid unlinked vertex")
+        key=data[offset+8:offset+11]+data[offset+12:offset+16]+data[offset+28:offset+32]
+        dist=i-last.get(key,i)
+        if 0<dist<255:
+            out[offset+11]=dist
+        elif ref<i and key==(data[32*ref+8:32*ref+11]+data[32*ref+12:32*ref+16]+
+                             data[32*ref+28:32*ref+32]):
+            out[offset+11]=255
+        last[key]=i
+    return bytes(out)
 
 
 def bind_vertices(mod, verts):
@@ -207,14 +306,21 @@ def bind_vertices(mod, verts):
     out=bytearray()
     for p in verts:
         xyz=tuple(.01*(a+scale*b) for a,b in zip(origin,read("<3f",mod,p)))
-        a,b,w,v=read("<4B",mod,p+24)
-        if a>=count or (v and b>=count):
-            raise ValueError("invalid actor bone index")
+        # The 36-byte 0xf606f017 layout has two additional joints AFTER
+        # the tangent. Preserve all four bytes of influence when present.
+        a,b,wa,wb=read("<4B",mod,p+24)
+        c,d,wc,wd=read("<4B",mod,p+32)
+        if (not wa or (wc and not wb) or (wd and not wc) or wa+wb+wc+wd!=255 or
+                any(j>=count for j,w in zip((a,b,c,d),(wa,wb,wc,wd)) if w)):
+            raise ValueError("invalid actor bone index or weights")
         normal=read("<3b",mod,p+12)
         # MOD V=0 points at the last physical row of PICA texture memory.
         u,tex_v=read("<2f",mod,p+16)
-        out.extend(pack("<2f3bx4fHH",u,1.0-tex_v,*normal,
-                        *xyz,v/(w+v) if v else 0,a,b if v else a))
+        if wc:
+            out.extend(pack("<2f3bx4B3f4B",u,1.-tex_v,*normal,a,b,c,d if wd else a,
+                            *xyz,wa,wb,wc,wd))
+        else:
+            out.extend(pack("<2f3bx4B4f",u,1.-tex_v,*normal,a,b if wb else a,PAIR,PAIR,*xyz,wb/255))
     return out
 
 def attachment(mod,verts,actor):
@@ -229,5 +335,5 @@ def attachment(mod,verts,actor):
         xyz=tuple(.01*(h+a+scale*b) for h,a,b in zip(anchor,origin,read("<3f",mod,p)))
         u,v=read("<2f",mod,p+16)
         normal=read("<3b",mod,p+12)
-        out.extend(pack("<2f3bx4fHH",u,1.-v,*normal,*xyz,0.,joint,joint))
+        out.extend(pack("<2f3bx4B4f",u,1.-v,*normal,joint,joint,PAIR,PAIR,*xyz,0.))
     return out

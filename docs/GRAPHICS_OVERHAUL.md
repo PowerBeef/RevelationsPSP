@@ -1,12 +1,14 @@
 # Episode 1 graphics and engine overhaul
 
-**Recommendation · 12 December 2026**
+**EP04 baseline and design record · 12 December 2026**
+
+The [EP15 implementation report](IMPLEMENTATION.md) supersedes the present-tense descriptions, file layout, reproduction commands and proposed work below. Use it for today's measurements, remaining limitations and physical tests. The original hypotheses and budgets stay here so the improvements can be checked against the same starting point.
 
 Make the chained deck hatch the first acceptance scene. It can demonstrate correct assets, lighting, depth, contact, transitions and save behavior in one place. Then tackle the lower passage for geometry stability and the galley for character quality. Keep the PSP-1000, 480 × 272 output, 30 Hz gameplay and existing saves throughout.
 
-[Hardware research and SDK sources](PSP_HARDWARE.md) · [Interactive evidence](../build/graphics-audit/index.html) · [Audit data](../build/graphics-audit/audit.json) · [Current comparison](../build/parity/index.html) · [Full production scope](PORT_PLAN.md)
+[Hardware research and SDK sources](PSP_HARDWARE.md) · [Interactive evidence](../build/graphics-audit/index.html) · [Audit data](../build/graphics-audit/audit.json) · [Historical comparison](../build/parity/index.html) · [Full production scope](PORT_PLAN.md)
 
-This is a plan and a reproducible study of the current **EP04** build. The runtime has not been replaced. The user-supplied US card, decoded art, recordings and binaries stay local. Regenerate the measurements with `make graphics-audit` from the project root.
+The study below uses the **EP04** build that preceded the overhaul. The user-supplied US card, decoded art, recordings and binaries stay local. Running `make graphics-audit` uses the checked-out code and local inputs. Reproducing EP04 requires its source and pack. Use [the development workflow](DEVELOPMENT.md) for a named PPSSPP run, a new comparison and a reproducible before/after snapshot.
 
 | Local Azahar capture, top screen | Local PSP replay, matched crop |
 | --- | --- |
@@ -29,9 +31,10 @@ The PICA200 can combine multiple textures and evaluate fragment lighting. The PS
 ### Reproduce the study
 
 ```sh
-make episode-test test parity-test
-make graphics-audit
+make host-check
 ```
+
+`make host-check` includes the graphics audit and the host tests. A standalone audit can reuse the legacy PPSSPP record for an optional state check. For a strict control, run `make replay-fight RUN=graphics-control` followed by `make review RUN=graphics-control`. The resulting `review.json` records pack bytes, p95 and peak world submissions, peak skin and highlight allocation, and total draw calls at the first lock prompt. A later review with `BASELINE` set to that directory reports workload changes. These are host counts. A finished report still needs visual and hardware assessment.
 
 The audit needs Python 3.10+, a C11 host compiler and the same supplied image as the Episode 1 build. FFmpeg adds the decoded prop previews. Saved PPSSPP events and prepared parity frames add independent cross-checks and side-by-side review. It does not launch either emulator, replace the EBOOT, touch saves or overwrite reference footage. [Build and capture procedure](PARITY.md)
 
@@ -315,13 +318,13 @@ Two 128 KiB command lists, two 240 KiB skin streams, two 32 KiB highlight buffer
 | Responsiveness | Preserve action ticks. No more than one additional refresh of p95 input-to-visible latency versus the original PSP build. | Trace sample sequence through tick, snapshot, fence and scanout. Confirm with filmed button and LCD for representative actions. |
 | Stability | Preserve 3 MiB planning margin, largest contiguous allocation sufficient for pending work, no failed mandatory page, no stale frame or lost save. | Sample before and after module loads, peaks, all transitions, retries and resume. Check pool canaries and allocation counts after a long run. |
 
-**Telemetry schema.** Each run header records card, pack, executable, toolchain, profile, model, clock readbacks, power, storage, capture settings and random seed. A compact frame record links input sequence, tick range, room, object state, pose variant, CPU phase times, queue/debt, list bytes, draws, indices, binds, explicit flushes, upload bytes, writebacks, skin/clip counts, fence and vblank timestamps, save generation and audio fill. Record module memory, largest block, stack minima, page IDs and I/O start/end in separate sampled or event records. Detect dropped records. Use a small ring with segmented exports at deliberate breaks plus continuous histograms. At 96 bytes × 18,000 frames a full ten-minute trace alone takes 1,728,000 bytes. It cannot quietly occupy the 1.50 MiB staging pool.
+**Proposed hardware telemetry.** The current local capture manifest identifies a PPSSPP run. Hardware instrumentation must also record card, pack, executable, toolchain, profile, model, clock readbacks, power, storage, capture settings and random seed. A compact frame record links input sequence, tick range, room, object state, pose variant, CPU phase times, queue/debt, list bytes, draws, indices, binds, explicit flushes, upload bytes, writebacks, skin/clip counts, fence and vblank timestamps, save generation and audio fill. Record module memory, largest block, stack minima, page IDs and I/O start/end in separate sampled or event records. Detect dropped records. Use a small ring with segmented exports at deliberate breaks plus continuous histograms. At 96 bytes × 18,000 frames a full ten-minute trace alone takes 1,728,000 bytes. It cannot quietly occupy the 1.50 MiB staging pool.
 
 **Test protocol.** Collect an uninstrumented or minimal-counter control and a diagnostic run. Use fixed inputs, several warmup loops and at least five paired A/B runs with alternating order, identical clocks, settings and start states. Include cold starts separately. Record median, p95, p99, maximum, consecutive misses, stall reasons and per-room distributions. For optimizations require a repeatable end-to-end benefit above measured noise or a documented quality increase within gates. Preserve raw run logs. Disable dumps, USB streaming, overlays, fast-forward, frameskip, scaling and postprocessing for timing. Capture images in separate deterministic runs.
 
 ## 8. Visual and gameplay acceptance
 
-Use [the Azahar take](../build/take/reference.mp4), [annotated landmarks](take.csv), [timing classification](../build/take/timing.csv), [31 image pairs](../build/parity/index.html) and [encounter videos](../build/encounter/comparison.mp4). Preserve a baseline directory before recapturing. Keep original Azahar video PTS, emulation speed, App FPS, CTM polls and PSP simulation ticks independent. Exclude slow, stale, gapped and missing intervals from pacing decisions. Review pauses and retries. Use the same source revision and report footage provenance for every comparison.
+Use the [named capture procedure](PARITY.md#named-captures) for new work. The following paths identify the original control. Use [the Azahar take](../build/take/reference.mp4), [annotated landmarks](take.csv), [timing classification](../build/take/timing.csv), [31 image pairs](../build/parity/index.html) and [encounter videos](../build/encounter/comparison.mp4). Preserve a baseline directory before recapturing. Keep original Azahar video PTS, emulation speed, App FPS, CTM polls and PSP simulation ticks independent. Exclude slow, stale, gapped and missing intervals from pacing decisions. Review pauses and retries. Use the same source revision and report footage provenance for every comparison.
 
 | Fixture | Current visual question | Required evidence |
 | --- | --- | --- |
@@ -339,7 +342,7 @@ Use [the Azahar take](../build/take/reference.mp4), [annotated landmarks](take.c
 2. Register three or more non-collinear fixed landmarks using actual camera parameters. Aim for ≤3 px RMS landmark error on the 400 × 240 comparison view before scoring shading. Preserve original unwarped frames. Keep the whole 480 × 272 native PSP surface available. The center crop hides edge and HUD defects.
 3. Mark stable regions for door paint, chain, wall, floor, skin, hair, clothing, emissive sources and shadows. Separate UI, rain, animated actors and other dynamic masks. Compare luma percentiles, clipped blacks/highlights, chroma, contrast at lettering, edge retention, silhouette overlap and seam error. Report mask area and compare to the old PSP image using the identical Azahar source. Calibrate tolerances with duplicate and near-repeat reference views before using them as release gates.
 4. Capture steady holds, slow pans and fast turns. Flag single-frame background leaks, disocclusion edges, flickering rails, mip pumping, banding, delayed uploads and LOD pops. Inspect frame-by-frame and at speed on the original LCD. Reject any gameplay-relevant missing object, visible through-wall character, lost prompt, broken pose, persistent crack, or new silent draw omission.
-5. Re-run `make episode-test test parity-test`, then build `make episode episode-smoke encounter-smoke` with the known PSP toolchain. Use separate disposable sticks for full route and focused fight, preserving earlier raw frames. Follow [PARITY.md](PARITY.md) for `make reference-report`, `make encounter-videos` and comparison against the preserved baseline. Check both directions, interruption, defeat, victory, cold reload and manual inputs. Compare software and accelerated PPSSPP at 1× and confirm the physical target separately.
+5. Re-run `make host-check`, then `make replay-fight RUN=graphics-candidate` with the known PSP toolchain and a fresh name. Run `make review RUN=graphics-candidate BASELINE="path to control review"`. [PARITY.md](PARITY.md) describes both sticks and the focused video checks. Check both directions, interruption, defeat, victory, cold reload and manual inputs. Compare software and accelerated PPSSPP at 1× and confirm the physical target separately.
 
 ### If a frame looks wrong
 

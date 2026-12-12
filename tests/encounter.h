@@ -43,7 +43,9 @@ static void check_combat_audio(const Pack *p) {
     combat_audio(&fx,&(Game){.blade=BLADE_TICKS-BLADE_CUE});
     assert((fx.cue[JILL]&255)==SOUND_SWING);
     fx.muted=1;
+    Mixer frozen=mixdown;
     mix(&mixdown,&fx,p,wet,1024);
+    assert(!memcmp(&frozen,&mixdown,sizeof frozen));
     for (int i=0;i<2048;i++) assert(!wet[i]);
 }
 
@@ -56,6 +58,7 @@ static void check_rig(const Pack *p,unsigned model,unsigned role) {
     Matrix mat[MAX_BONES];
     for (unsigned k=0;k<MOTION_COUNT;k++) {
         const Motion *m=&r->clips[k];
+        assert((locomotion(k) && m->count)?(m->metres>.5f && m->metres<5.f):m->metres==0);
         bool pair=k>=MOTION_CATCH && k<=MOTION_BREAK && role!=1;
         if (pair) assert(m->count==pairs[k-MOTION_CATCH]);
         if (!m->count) {
@@ -82,17 +85,78 @@ static void check_rig(const Pack *p,unsigned model,unsigned role) {
         assert(b->vertices+b->nv*sizeof(BindVertex)<=p->size);
         assert(b->indices+b->ni*sizeof(uint16_t)<=p->size);
         const BindVertex *vertices=(const BindVertex *)(bytes(p)+b->vertices);
+        const uint16_t *remap=(const uint16_t *)(bytes(p)+b->remap);
         const uint16_t *indices=(const uint16_t *)(bytes(p)+b->indices);
         for (unsigned k=0;k<b->ni;k++) assert(indices[k]<b->nv);
         Vec lights[MAX_BONES];
         for (unsigned j=0;j<r->bones;j++) lights[j]=local_light(mat+j,(Vec){0,1,0});
         for (unsigned k=0;k<b->nv;k++) {
             const BindVertex *v=vertices+k;
-            assert(v->a<r->bones && v->b<r->bones && v->weight>=0 && v->weight<=1);
+            assert(valid_bind(v,r->bones));
             Vec q=skinned(v,mat);
+            assert(remap[k]<=k && remap[remap[k]]==remap[k]);
+            const BindVertex *original=vertices+remap[k];
+            // Normals and UVs are independent. The complete positional
+            // input, including the secondary joint, must match bit for bit.
+            assert(!memcmp(&v->a,&original->a,sizeof(*v)-offsetof(BindVertex,a)));
+            Vec shared=skinned(original,mat);
+            assert(!memcmp(&q,&shared,sizeof q));
+            if (v->shade_back) {
+                unsigned from=shade_source(v,k,remap[k]);
+                assert(from<k);
+                assert(skin_light(v,lights)==skin_light(vertices+from,lights));
+                assert(shade(v,lights,role==2)==shade(vertices+from,lights,role==2));
+            }
+            if (b->rigid) {
+                assert(v->a+1u==b->rigid && v->a==v->b);
+                if (v->c!=PAIR_JOINT) assert(v->c==v->a && v->d==v->a);
+            }
+            if (v->c!=PAIR_JOINT) {
+                // Independent double-precision weighted matrix projection.
+                const uint8_t j[]={v->a,v->b,v->c,v->d};
+                double xyz[3]={0},brightness=0;
+                for (unsigned b=0;b<4;b++) {
+                    double w=v->weights[b]/255.;
+                    for (unsigned d=0;d<3;d++) {
+                        const float *row=mat[j[b]].a[d];
+                        xyz[d]+=w*((double)row[0]*v->pos.x+(double)row[1]*v->pos.y+
+                                   (double)row[2]*v->pos.z+row[3]);
+                    }
+                    brightness+=w*diffuse(v,lights[j[b]]);
+                }
+                assert(fabs(q.x-xyz[0])<1.e-6 && fabs(q.y-xyz[1])<1.e-6 && fabs(q.z-xyz[2])<1.e-6);
+                assert(fabs(skin_light(v,lights)-brightness)<1.e-6);
+            }
             assert(isfinite(q.x) && isfinite(q.y) && isfinite(q.z));
             assert((shade(v,lights,role==2)>>24)==255);
         }
+    }
+}
+
+static void check_footing(const Pack *p) {
+    const Rig *r=rig_at(p,p->actor);
+    const Command walk[]={{.forward=1},{.forward=1,.run=true},{.forward=-1},
+                          {.strafe=true,.horizontal=-1},{.strafe=true,.horizontal=1}};
+    const unsigned expected[]={MOTION_WALK,MOTION_RUN,MOTION_BACK,MOTION_LEFT,MOTION_RIGHT};
+    for (unsigned i=0;i<sizeof walk/sizeof(*walk);i++) {
+        Game g;
+        assert(place(&g,p,start));
+        unsigned id=expected[i];
+        float length=r->clips[id].metres;
+        for (int j=0;j<5;j++) {
+            float phase=g.stride,x=g.pos.x,z=g.pos.z;
+            advance(&g,p,walk[i]);
+            float d=sqrtf(squared(g.pos.x-x,g.pos.z-z));
+            assert(d>.01f && fabsf(g.stride-(phase+d/length))<.0001f);
+            assert(animate(&g,r,0).id==id);
+            assert(g.step==((int)(phase*2)!=(int)(g.stride*2)));
+        }
+        float held=g.stride;
+        for (int j=0;j<5;j++) {
+            advance(&g,p,(Command){0});
+            assert(g.stride==held && !g.step);
+        }
+        assert(animate(&g,r,0).id==MOTION_IDLE);
     }
 }
 
@@ -279,6 +343,7 @@ static void check_replay(const Pack *p,Game *g) {
     ActorPose actors[3]={0};
     unsigned models[]={p->actor,p->partner,p->enemy};
     Camera last={0};
+    CameraTrack track={0};
     for (int i=0;i<1950 && !g->pos.done;i++) {
         unsigned phase=g->stage;
         Vec before={g->pos.x,g->y,g->pos.z};
@@ -323,7 +388,7 @@ static void check_replay(const Pack *p,Game *g) {
         const Rig *j=rig_at(p,p->actor),*e=rig_at(p,p->enemy);
         Vec head=transformed(actors[0].current+j->head,j->head_bind);
         Vec other=transformed(actors[2].current+e->head,e->head_bind);
-        Camera cam=camera(g,p,head.y,other.y);
+        Camera cam=camera_tick(&track,g,p,head.y,other.y);
         assert((cam.first_person || cam.distance>.55f) && camera_clear(g,p,cam.eye.x,cam.eye.y,cam.eye.z));
         if (frames++ && cam.first_person==last.first_person) assert(squared(cam.eye.x-last.eye.x,cam.eye.z-last.eye.z)<.55f*.55f);
         last=cam;

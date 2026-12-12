@@ -1,63 +1,42 @@
-# RevelationsPSP
+# RevelationsPSP project instructions
 
-Work from the project root. The Episode 1 runtime in `runtime/episode/` covers seven rooms from the boarding deck through the first galley encounter. Use [README.md](README.md) for current controls and builds, [docs/PARITY.md](docs/PARITY.md) for capture and comparison, and [docs/PORT_PLAN.md](docs/PORT_PLAN.md) for longer-term design. Check the code and fresh test output when older milestone counts or proposed bindings differ.
+Work from the repository root. The playable Episode 1 prototype covers seven rooms from the boarding deck to the first galley encounter. Its interactive build is `build/Episode1/EBOOT.PBP`. Plain `make` builds the older deck viewer.
 
-## Development loop
+Start with [the development workflow](docs/DEVELOPMENT.md) and `make help`. [README](README.md) owns current controls and setup. [Parity](docs/PARITY.md) owns reference evidence. [Implementation](docs/IMPLEMENTATION.md) owns the EP15 runtime, measurements and device protocol. [Graphics overhaul](docs/GRAPHICS_OVERHAUL.md) preserves the EP04 investigation and original budgets. [Hardware](docs/PSP_HARDWARE.md) explains platform tradeoffs. [Port plan](docs/PORT_PLAN.md) covers later production. Resolve discrepancies against the current code and fresh evidence.
 
-Keep this repository source-only. Never stage or upload the card, extracted or converted assets, images, audio, footage, saves, executable builds or generated reports containing media. Use the project hooks in `.githooks` and run `make source-check` before pushing. Review staged changes and outgoing commits even when automated checks pass. See the [checkout instructions](README.md#source-only-checkout).
+## Start each change
 
-1. Start with the requested behavior or visual difference. Identify the room, starting state, input, expected result and corresponding reference event. Reuse existing footage before recording another run.
-2. Reproduce the issue in the smallest relevant test or replay. Add a regression case for the failure when practical. Change the shared runtime or converter so the fix reaches both interactive play and replay.
-3. Run the relevant host checks first. For changes to gameplay or converted content, rebuild both Episode 1 EBOOTs, run the PSP replay and inspect the affected frames and event sequence. Exercise manual controls separately when bindings or prompts change.
-4. Report what changed, what actually ran, links to the useful local artifacts and any remaining discrepancies. Distinguish observed 3DS behavior, PSP design choices and unverified assumptions. Update the corresponding guide when the workflow or controls change.
+1. Check `git status --short --branch`. Preserve unrelated work, existing takes, emulator profiles, baselines and saves. Run `make doctor` when the environment or local inputs are uncertain. Missing optional equipment only affects checks that need it.
+2. Identify one observable difference, its room or event, starting inventory, input, expected outcome and failure case. Reuse an existing reviewed run before recording more. Separate direct observations, conversion hypotheses, PSP design choices and pending hardware tests.
+3. Reproduce the difference in the smallest fixture. Save a baseline **before** changing a runtime, converter or pack. Use a completed `build/reviews/<id>/` directory. For an uncatalogued run in `build/memstick` use `make review RUN=legacy` and mark executable provenance unknown.
+4. Change the shared implementation and add a regression test. Keep independent experiments switchable. Compare equivalent attempts at the same event and pose. A route waypoint, changed camera, looser threshold or refreshed expected result can conceal a defect.
+5. Run the checks relevant to the change below. Report what ran, what changed, the local review path, unresolved differences and any unavailable manual or hardware evidence. Update the guide that owns the changed behavior.
 
-## Where to make changes
+## Choose checks by impact
 
-| Area | Files and checks |
+| Change | Verify |
 | --- | --- |
-| Assets and animation | `tools/card.py` reads the supplied image. `tools/cook.py`, `tools/episode.py` and `tools/motion.py` convert materials, rooms, collision and poses. Keep binary layouts, clip ranges and the C readers in sync. Inspect suit textures, hair alpha and contact poses in motion. |
-| Movement and encounters | `runtime/episode/game.h` owns movement and transitions. `combat.h`, `grapple.h` and `partner.h` handle attacks, paired actions and support. Keep gameplay on 30 Hz simulation ticks. Distinguish a held button from a fresh press. Test interruption, defeat, retry and victory in `tests/encounter.h`. |
-| Collision and navigation | `route.h` supplies chart and replay waypoints. Check both directions, corners and off-route obstructions with `tests/episode.c` and `tests/geometry.h`. Fix wall crossings at their source. Moving a waypoint can hide a broken wall. |
-| Platform and presentation | `runtime/episode/main.c` maps controls and drives replay. `display.h` draws the scene and HUD using `camera.h` and `animation.h`. `audio.h` mixes sound. The converter and runtime share `motions.inc` and `sounds.inc`. Target PSP-1000, 32 MiB RAM, 2 MiB eDRAM, 480×272 and one stick. Track memory impact when growing the embedded pack. |
-| Checkpoints | `runtime/episode/save.h` alternates two checksummed generations. Preserve old-save loading and test truncated writes, carried inventory and the combat restart state. Keep interactive `REVE02` saves separate from `REVE02TEST`. |
+| Documentation, workflow, synthetic fixtures | `make check` works in a source-only Git clone. Exercise changed commands in their real environment when available. |
+| Card reader, cooker, pack or runtime | `make host-check` runs the local host suites and graphics audit. Use `make audit` for inventory and stage changes and `make movies` for movie work. Check that dependency edits cause the right recook and relink. |
+| Playable game, graphics, level geometry or converted content | `make replay RUN=<fresh-name>` builds interactive and full-route versions, then runs PPSSPP. Follow with `make review RUN=<same-name> BASELINE="<prior-review-folder>"`. Omit BASELINE on the first review. |
+| Combat, partner, animation, camera, audio or timing | Use `make replay-fight` in place of `make replay`. It also builds and captures defeat, retry and victory on a separate stick. Review the continuous clips and frame-level traces. |
+| Controls, prompts, save/load or navigation | Exercise real inputs and off-route movement separately. Check interruption, return travel, cold boot and prior save compatibility as relevant. |
+| Visual change, lighting, texture, geometry or visibility | `make gallery-check` and `make gallery-coverage-check` with separate fresh RUN names. Inspect native views and moving replay. Use `make recovery-check` for archive or loader changes. |
+| Performance or memory claims | Run `make profile-run` and `make soak-run` separately from captures. Use the [physical test protocol](docs/IMPLEMENTATION.md#physical-psp-protocol). Report host counts, PPSSPP and console results separately. |
 
-## Build and verify
+Keep `CC` on the host compiler. Set `PSPDEV` and prepend `$PSPDEV/bin` to PATH. Verify `psp-config --pspsdk-path`. This Mac has used a temporary SDK under `/private/tmp/revpsp.*/pspdev`. Verify it before reuse. Pass `PSP_CC=local-psp-gcc` if that installation needs its wrapper. The smoke and gallery build targets alone do not run an emulator. Use the explicit run or comparison targets for GUI sessions. Launch PPSSPP with window-server access. Avoid running two emulator captures simultaneously.
 
-Use Python 3.10+, Make and a host C compiler. Asset builds use the read-only US image named in the Makefile. Quote paths containing spaces or parentheses. Let Make reuse unchanged packs. Check that generated assets rebuild when converter inputs change.
+## Engineering rules
 
-For PSP builds, set `PSPDEV`, add `$PSPDEV/bin` to `PATH` and check `psp-config --pspsdk-path`. This Mac has used a temporary SDK under `/private/tmp/revpsp.*/pspdev`. Verify the installation before reuse. If it needs its `local-psp-gcc` wrapper, pass `CC=local-psp-gcc` only to the PSP build command. Keep host tests on the host compiler.
+Use the [symptom and source map](docs/DEVELOPMENT.md#find-the-source-of-a-difference) to locate the converter, runtime path and regression fixture for a reported problem.
 
-| Task | Root command |
-| --- | --- |
-| Episode simulation, geometry, save recovery and audio | `make episode-test` |
-| Python suite and viewer controls | `make test` |
-| Image and event comparison | `make parity-test` |
-| EP04 graphics, material and memory audit | `make graphics-audit` with the host compiler. See [the overhaul plan](docs/GRAPHICS_OVERHAUL.md) and [hardware sources](docs/PSP_HARDWARE.md). |
-| Timing analysis without the game image | `PYTHONPATH=tools python3 -m unittest discover -s tests -p test_timing.py` |
-| Interactive and automated PSP builds | `make episode episode-smoke` |
-| Focused failed grab and winning fight | `make encounter-smoke`, run on `build/encounter/stick`, then `make encounter-videos` per [the guide](docs/PARITY.md) |
-| Inventory or movie pipeline changes | `make audit` or `make movies` as relevant |
+- **Source identity.** Read the US card through `tools/card.py`. Match archive, full internal path, type, occurrence and material binding before deduplication. Check bounds, units, winding, UVs, alpha meaning, mip strides and joint space. Keep the [converter modules](docs/IMPLEMENTATION.md#pack-and-memory), runtime readers, shared includes, pack version, hashes and audit tools in sync. Recheck the resident prefix, page directory, PSAR split, embedded program and source identity. Preserve the offline study of archived packs. A similar name or stride is insufficient evidence.
+- **Gameplay.** Keep the 30 Hz simulation in `runtime/episode/` shared across play and replay. Preserve input edges, deterministic event order, root movement, attachment timing and collision independently of draw visibility. Test both directions and blocked corners in `tests/geometry.h`. Exercise failure, retry, victory, partner obstruction and contact in `tests/encounter.h`. Keep live `REVE02` and disposable `REVE02TEST` separate.
+- **Graphics.** Target PSP-1000, 480 × 272, 32 MiB main RAM and 2 MiB GE memory. Account for the embedded pack once, dynamic buffers, overlap and the 3 MiB planning margin. Check the hatch for asset identity, lower passage for clipping and galley for actor pressure. Inspect native full width, both comparison views and motion. Treat 25,000 world triangles and 100 world draws as investigation triggers.
+- **Reference.** Use standalone Azahar on Apple Silicon. Follow [the capture guide](docs/PARITY.md#record-another-take-on-this-mac) for the app bundle, external window recording, audio, CTM and visible speed and App FPS. Keep video PTS, controller polls, emulation speed, game FPS, PSP ticks and vblanks distinct. Exclude slow or uncertain intervals. Review flagged usable spans for pauses and retries.
+- **Parity.** Keep `runtime/episode/main.c`, `tools/parity.py` and `docs/take.csv` aligned. Investigate input fixture drift. Preserve unmeasured fields. A named review needs the captured executables and matching source until the review finishes. The 31 pairs show coverage and seven HUD intervals check timing within three ticks. The drain views straddle different action phases. Review the original pose, camera and inventory before judging fidelity.
+- **Preservation.** Use fresh names and isolated test sticks. `make replay-check RUN=<name>` verifies stored evidence offline. Only a finished `review.json` marks a successful automated review. Use the adjacent `review.md` to record manual observations and the decision. Never clean all of `build/`. It holds the original take and irreplaceable evidence.
 
-Deliver `build/Episode1/EBOOT.PBP` for play. Plain `make` builds the older static viewer. For a quick manual encounter check, press Start, then D-pad Up, follow the map to the drain and press Cross. Run the full route for progression changes.
+## Keep Git source-only
 
-### PPSSPP replay
-
-The smoke target only builds the replay. On macOS, use the project test memory stick with PSP-1000 and software rendering enabled. Preserve any prior captures needed for comparison before running it.
-
-```sh
-/Applications/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL --windowed --pause-menu-exit \
-  --memstick "$PWD/build/memstick" "$PWD/build/episode-smoke/EBOOT.PBP"
-```
-
-Wait for exit. Verify that `build/memstick/route.txt`, `events.csv` and affected `.raw` files are fresh. The current route should end with `room 6`, `done 1`, `saved 1`, `audio 1` and positive `samples`. Check for blank frames and inspect the actual images. An emulator pass leaves physical PSP timing and memory use unverified.
-
-## Reference and timing
-
-- Use standalone Azahar on Apple Silicon as the 3DS reference. Keep the card image, extracted assets, captures, saves and EBOOTs local. Avoid blanket cleanup of `build/`. It contains the original recording in `build/take/` and isolated emulator profiles. Record new takes in separate folders with their own saves.
-- Follow the [capture guide](docs/PARITY.md) for the pinned profile, app bundle launch and window-only video with audio. Save the CTM and visible speed and App FPS counters alongside footage. Finalize the recorder, stop emulation, confirm the movie saved, then quit Azahar.
-- Use `build/take/timing.csv` to exclude slow, stale or missing intervals. Inspect intervals marked `review` for pauses, retries and loading before measuring. Count button press edges in the CTM. Video frames, controller polls, App FPS and PSP ticks are different clocks. Use `video_seconds` for seeking and `seconds` only for aligned gameplay time.
-- With FFmpeg and ffprobe available, use `make parity` for quick comparisons against prepared frames. Use `make reference-report` to rebuild the report from the saved recording, [docs/take.csv](docs/take.csv) and the latest replay. The CTM hash, screenshot indices and input windows in `tools/reference.py` and the annotations are specific to that recording.
-- When adding an event, keep the replay name in `runtime/episode/main.c`, the expected views in `tools/parity.py` and the reference annotation consistent. Only annotate events visible in the recording.
-- The focused and full captures share `runtime/episode/replay.h`. The reference report compares regenerated `grab_inputs.inc` and `action_inputs.inc` with the reviewed fixtures. Investigate drift before updating them. `--require-encounter` checks local HUD durations. `--require-clips` verifies that the focused videos match the reference and full-route event times.
-- Review `build/parity/index.html` and `build/parity/report.json`. Pair events by their meaning and compare pose, camera, event order and inventory. Leave unknown values empty. `--require-views` checks image coverage. `--require-complete` also needs aligned times. A full set of image pairs alone cannot establish fidelity.
-- For before-and-after views, preserve the earlier report and matching raw frames in a separate [baseline folder](docs/PARITY.md#compare-psp-builds). Use `make parity BASELINE="path to snapshot"`. Check that both runs use the same reference frame and a comparable action.
+Keep card images, original or converted assets, media, saves, profiles, generated packs, reports with media and all executables local, including EBOOTs with embedded assets. Never publish them via Git, LFS, issues, releases or CI. Use the [project hooks](README.md#source-only-checkout), explicit paths and `make source-check`. Review the staged diff and outgoing history. If a new source path is ignored, review `.gitignore` and `tools/check_source.py` together. Avoid force-adding files or bypassing hooks.

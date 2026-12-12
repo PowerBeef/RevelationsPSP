@@ -1,5 +1,6 @@
 """Check the actual Git blobs before committing or pushing this source-only project."""
 import argparse
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -96,11 +97,32 @@ def check(staged=False, tips=()):
     print(f"Source check passed for {len(blobs)} unique Git blobs ({size:,} bytes).")
 
 
+def working_copy():
+    """Catch unstaged changes and new, visible files before they enter the index."""
+    paths = git("ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    checked = 0
+    for raw in paths.split(b"\0"):
+        if not raw:
+            continue
+        name = raw.decode("utf-8")
+        path = Path(name)
+        if path.is_symlink() or (name not in EXACT and not SOURCE.fullmatch(name)):
+            raise ValueError(f"{name!r} is outside the reviewed source paths")
+        if not path.exists():  # unstaged deletion
+            continue
+        if not path.is_file() or path.stat().st_size > MAX_BYTES:
+            raise ValueError(f"{name!r} is not a regular file within {MAX_BYTES} bytes")
+        check_text(name, path.read_bytes())
+        checked += 1
+    print(f"Working copy includes {checked} reviewed source paths.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--staged", action="store_true", help="check only the index")
     mode.add_argument("--pre-push", action="store_true", help="read Git pre-push updates")
+    mode.add_argument("--working", action="store_true", help="also check unstaged and new source files")
     options = parser.parse_args()
     try:
         if options.pre_push:
@@ -113,6 +135,8 @@ def main():
         elif options.staged:
             check(staged=True)
         else:
+            if options.working:
+                working_copy()
             check(staged=True, tips=["HEAD"])
     except (ValueError, subprocess.CalledProcessError) as exc:
         sys.exit(f"Source check blocked this operation. {exc}\n"

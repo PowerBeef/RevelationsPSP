@@ -2,11 +2,13 @@
 // triangle granularity, no occlusion, float24 emulation, depth or actual GU.
 // Input is a local pipe of native uint32 counts followed by float32 values.
 #include <math.h>
+#include <string.h>
+#include "../runtime/episode/visibility.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-typedef struct { float x,y,z; } Point;
+typedef Vec Point;
 typedef struct { Point eye,forward,right,up; float tan_y,near_z,far_z; } View;
 typedef struct { double x,y,z; } V;
 _Static_assert(sizeof(View)==15*4 && sizeof(Point)==3*4,"unexpected binary layout");
@@ -81,7 +83,51 @@ static double risk(const View *cam,const Point *tri,double focal,unsigned *candi
     return .5*fabs(area);
 }
 
-int main(void) {
+static double screen_area(const View *cam,const Vertex *v) {
+    V a[2][16];
+    double focal=136./cam->tan_y;
+    for (int j=0;j<3;j++) {
+        V d={(double)v[j].x-cam->eye.x,(double)v[j].y-cam->eye.y,(double)v[j].z-cam->eye.z};
+        a[0][j]=(V){focal*dot(cam->right,d),focal*dot(cam->up,d),dot(cam->forward,d)};
+    }
+    int n=3;
+    for (int j=0;j<6 && n>=3;j++) n=clip(a[j&1],n,a[(j+1)&1],j,cam);
+    if (n<3) return 0;
+    V p=a[0][n-1];
+    double area=0;
+    for (int j=0;j<n;j++) {
+        V q=a[0][j];
+        area+=(p.x*q.y-p.y*q.x)/(p.z*q.z);
+        p=q;
+    }
+    return .5*fabs(area);
+}
+
+// Reconstruct the actual PSP patches. Check every candidate against the
+// independent, double-precision reference above, including both near splits.
+static int verify_patch(const View *c,const Point *tri,double original) {
+    ViewVolume volume=volume_axes(c->eye,c->forward,c->right,c->up,c->tan_y,c->near_z,c->far_z);
+    Vertex v[3]={0},out[MAX_PATCH];
+    for (int j=0;j<3;j++) {
+        v[j].x=tri[j].x; v[j].y=tri[j].y; v[j].z=tri[j].z;
+    }
+    unsigned n=range_patch(&volume,v,(uint16_t[]){0,1,2},out);
+    if (!n || n>MAX_PATCH || n%3) return 0;
+    double area=0;
+    for (unsigned j=0;j<n;j+=3) {
+        Point patch[3];
+        for (int k=0;k<3;k++) patch[k]=(Point){out[j+k].x,out[j+k].y,out[j+k].z};
+        unsigned candidates=0;
+        if (risk(c,patch,136./c->tan_y,&candidates)>0 || candidates) return 0;
+        area+=screen_area(c,out+j);
+    }
+    // Float32 intersections in world units can move a subpixel boundary.
+    return fabs(area-original)<=.5+.00075*original;
+}
+
+int main(int argc,char **argv) {
+    bool verify=argc==2 && !strcmp(argv[1],"--verify");
+    unsigned long long repaired=0;
     uint32_t sizes[2];
     if (fread(sizes,sizeof sizes,1,stdin)!=1 || !sizes[0] || !sizes[1] ||
         sizes[0]>10000 || sizes[1]>500000) return 1;
@@ -100,6 +146,7 @@ int main(void) {
         for (unsigned t=0;t<sizes[1];t++) {
             double area=risk(c,pts+t*3,focal,&candidates);
             if (area>=.5) {
+                if (verify && verify_patch(c,pts+t*3,area)) repaired++;
                 count++;
                 if (area>max_area) { max_area=area; peak=i; }
             }
@@ -110,6 +157,8 @@ int main(void) {
     }
     free(cams);
     free(pts);
-    printf("%u %llu %.3f %u %u\n",frames,hits,max_area,peak,max_candidates);
+    printf("%u %llu %.3f %u %u",frames,hits,max_area,peak,max_candidates);
+    if (verify) printf(" %llu",repaired);
+    putchar('\n');
     return 0;
 }

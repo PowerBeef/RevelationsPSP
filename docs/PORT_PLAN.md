@@ -1,8 +1,10 @@
 # Resident Evil Revelations · 3DS to PSP engineering plan
 
+For daily work, start with [the development workflow](DEVELOPMENT.md). This plan describes the larger production scope. The [playable controls](../README.md#play-the-opening-route) and [Episode 1 budgets](GRAPHICS_OVERHAUL.md#4-memory-and-streaming) govern the current seven-room build.
+
 **Decision** — Build a native PSP runtime and a desktop content converter. The playable portion of Episode 1 connects seven rooms. Its two PPSSPP replays pass the measured first-encounter timing checks. Verify additional play styles, checkpoint reloading and performance on a physical PSP-1000 before expanding the scope.
 
-**Current milestone** — Follow the [Episode 1 graphics overhaul](GRAPHICS_OVERHAUL.md), [PSP hardware and developer guide](PSP_HARDWARE.md) and [measured workload review](../build/graphics-audit/index.html). The overhaul refines the general budgets below for this seven-room slice. Start with a hardware baseline and the chained deck hatch, then address lower-passage visibility and galley lighting.
+**Current milestone** · The seven-room graphics and runtime changes are implemented in [EP15](IMPLEMENTATION.md). The next decision depends on [PSP-1000 validation](IMPLEMENTATION.md#physical-psp-protocol). See the [EP04 study](GRAPHICS_OVERHAUL.md), [hardware guide](PSP_HARDWARE.md) and [local graphics audit](../build/graphics-audit/index.html) for the design tradeoffs.
 
 **Reference** — US Rev. 00, CTR-P-ABRE, program ID `0004000000060200`. The source is the supplied 4 GiB card image, identified by [its recorded hash](inventory.json). No engine source, authoring project or original build system was present. If compatible source becomes available, first evaluate reuse of gameplay, serialization and asset exporters. Retain the PSP platform layer, budgets and acceptance tests either way.
 
@@ -24,14 +26,14 @@ Use the [Capcom 3DS manual](https://static.capcom.com/manuals/rer/RER_3DS_DMNL_E
 
 The [interactive build](../build/Episode1/EBOOT.PBP) connects the boarding deck, cargo hold, first passage, storeroom, lower passage, dining room and galley. The first fight follows the drain interaction described in the [3DS walkthrough](https://www.cheatcodes.com/guide/faq-and-guide-resident-evil-revelations-3ds-96247/). See the [controls](../README.md) and [Azahar capture workflow](PARITY.md).
 
-- [Conversion](../tools/episode.py) preserves stage coordinates at 0.01 scale. EP04 includes seven scenes, three actors, handheld props and 71 texture variants. Normal-map detail is baked into the suits and Ooze. Jill's solid scalp and alpha-tested hair strands use separate batches. The 17,756,004-byte pack is embedded in an 18,013,130-byte EBOOT. The ELF text, data and BSS total 18,591,316 bytes before heap, stacks and system overhead. Measure actual headroom before expanding and move to sector streaming.
+- [Conversion](../tools/episode.py) preserves stage coordinates at 0.01 scale. EP15 includes seven scenes, three actors, handheld props, hinged doors, a rigged chain, fans, room light data and a glyph atlas. [The pack](IMPLEMENTATION.md#pack-and-memory) occupies 21,974,528 bytes on storage, with 5,654,016 resident bytes and an 8,231,296-byte page arena. The PSP reads the archive from the EBOOT. These sizes exclude code, work buffers, thread stacks and overhead.
 - [Collision](../runtime/episode/game.h) tests the floor and a 0.275 unit player radius. In the last four rooms, the converter augments scr_w with standing surfaces from rendered meshes. Two-metre spatial buckets reduce candidate counts. The long north corridor connects both sides of the lower passage. Approximation remains around low props, moving geometry, stairs and corners.
-- [Animation conversion](../tools/motion.py) samples LMT v67 rotation, translation and scale into per-frame joint matrices. The [runtime](../runtime/episode/animation.h) interpolates and crossfades poses before two-weight skinning. Jill uses pl1010, Parker uses pl1020 with shared pl1000 motion, and the Ooze uses em1000. Five paired UZf motions share a clock and collision-checked root paths. The [clip choices](../runtime/episode/motions.inc) are inferred. See also the [community LMT format study](https://github.com/DemonDrugd/MHGU-blenderImporter).
+- [Animation conversion](../tools/motion.py) samples LMT v67 rotation, translation and scale into per-frame joint matrices. The [runtime](../runtime/episode/animation.h) interpolates and crossfades poses before skinning with up to four weights. The selected path shares repeated positions and shading and uses the VFPU for common transforms. Jill uses pl1010, Parker uses pl1020 with shared pl1000 motion, and the Ooze uses em1000. Five paired UZf motions share a clock and collision-checked root paths. The [clip choices](../runtime/episode/motions.inc) are inferred. See also the [community LMT format study](https://github.com/DemonDrugd/MHGU-blenderImporter).
 - [Combat](../runtime/episode/combat.h) uses the supplied drain and spawn positions. The Ooze commits to its approach, grab or swipe and can miss, stagger and fall. [Parker](../runtime/episode/partner.h) seeks a clear angle and checks Jill's position before each assist. Agent paths have independent caches. [Grab escape](../runtime/episode/grapple.h) has early and late opportunities. The [comparison guide](PARITY.md) separates observed timing from tuned damage, input thresholds, camera and AI decisions.
 - [Audio](../runtime/episode/audio.h) mixes the converted door and [eleven combat cues](../runtime/episode/sounds.inc) with generated room, movement and checkpoint effects. Independent voices let both actors, the enemy and impact sounds overlap. Dialogue, music and movies remain open.
 - [Host tests](../tests/episode.c) cover both traversal directions, obstruction cases, ammo depletion, defeat, retry, evasion, interrupted assists, victory, truncated saves, skinning and audio. The [report](../build/parity/index.html) pairs 31 views and checks seven local durations against a reviewed Azahar attempt. Additional attempts, physical PSP timing, cold restart and extended stability remain open.
 
-Local captures · [Lower passage after the wall fix](../build/return.png) · [Cargo hold](../build/cargo.png) · [Galley encounter](../build/support.png)
+For current local captures, run [a named review](DEVELOPMENT.md#2-establish-the-control-before-editing). The older [passage](../build/return.png), [hold](../build/cargo.png) and [galley](../build/support.png) views are historical.
 
 ### Original graphics study
 
@@ -58,6 +60,8 @@ The original [3DS hardware](https://www.3dbrew.org/wiki/Hardware) has dual ARM11
 
 ### Memory ledger
 
+The table below is a provisional whole-game allocation including future services. For Episode 1, compare the [current allocations](IMPLEMENTATION.md#pack-and-memory) with the [per-owner budgets and overlap cases](GRAPHICS_OVERHAUL.md#proposed-psp-1000-arenas). Both include the same 3 MiB margin. Do not add these two budgets together.
+
 Treat **24 MiB as a planning ceiling** for the whole application, including code, libraries and stacks. Measure actual headroom at boot and after loading media and network modules with [PSPSDK memory queries](https://pspdev.github.io/pspsdk/group__SysMem.html). Track largest free block as well as total free space. If usable memory is lower, shrink caches and split rooms before reducing the safety margin. No expanded-memory dependency.
 
 | Main RAM allocation | MiB |
@@ -74,7 +78,7 @@ Treat **24 MiB as a planning ceiling** for the whole application, including code
 | Unallocated margin | 3.00 |
 | **Total** | **24.00** |
 
-Each 512-pixel-stride × 272-line × 2-byte buffer uses 272 KiB. Two color buffers and one depth buffer use **816 KiB**, leaving **1,232 KiB** of the 2,048 KiB eDRAM. For Episode 1 trial 896 KiB for hot textures, 128 KiB for UI, 80 KiB for effects and 128 KiB spare. Count any retained source copy separately in RAM. The current build only allocates the three buffers in eDRAM. For movies, drain outstanding draws and release world pages before allocating the decoder and ring buffers. Profile the maximum overlap during transitions, including a checkpoint and a reconnect.
+Each 512-pixel-stride × 272-line × 2-byte buffer uses 272 KiB. Two color buffers and one depth buffer use **816 KiB**, leaving **1,232 KiB** of the 2,048 KiB eDRAM. For Episode 1 trial 896 KiB for hot textures, 128 KiB for UI, 80 KiB for effects and 128 KiB spare. Count any retained source copy separately in RAM. EP15 also uses 861 KiB of eDRAM for five hot texture chains. The source copies stay in main RAM. For movies, drain outstanding draws and release world pages before allocating the decoder and ring buffers. Profile the maximum overlap during transitions, including a checkpoint and a reconnect.
 
 ### Frame and streaming budgets
 
@@ -112,7 +116,7 @@ The biggest unknown is how much logic lives in serialized data versus the origin
 
 ### One-screen interface and single-stick controls
 
-The [3DS manual's screen layout](https://static.capcom.com/manuals/rer/RER_3DS_DMNL_EN.pdf#page=7) puts the minimap, inventory, Genesis and shortcuts on the touch display. Prototype the following **gameplay** bindings independently from the current viewer. Verify every action without requiring the left thumb to use the D-pad and nub simultaneously.
+The [3DS manual's screen layout](https://static.capcom.com/manuals/rer/RER_3DS_DMNL_EN.pdf#page=7) puts the minimap, inventory, Genesis and shortcuts on the touch display. The playable build currently uses **R to run, Triangle for focus, Square for the primary action and automatic reload**. Follow the [current bindings](../README.md#play-the-opening-route) for play and regression. The table below is a future mapping experiment for the wider game. Its R, Triangle, D-pad and reload assignments conflict with live controls. Keep them in a separate input profile until validated. Verify every action without requiring the left thumb to use the D-pad and nub simultaneously.
 
 | Context | Proposed PSP input and feedback |
 | --- | --- |
@@ -146,11 +150,13 @@ The [inventory](inventory.json) attributes 1,545,156,540 bytes to 12,947 loose M
 
 ## 7 · Delivery sequence and decisions
 
+**Current status.** Phase 0 has a local inventory, decoded movie census and working scene. Phase 1 has an instrumented Azahar take. The prototype exercises parts of phases 2 and 3, including six two-way transitions, checkpointing, partner AI, defeat, retry and victory. The EBOOT contains a pinned section and a paged room archive. Streamed travel, save recovery and sustained play have emulator coverage. Physical controls, storage behavior, cold reload, suspend and hardware performance still need a console. Track progress against each exit condition independently.
+
 The estimates below are planning ranges for a small experienced team with dedicated engineering and QA time. They assume access to the supplied image and reference play, with no engine source. Treat the first playable section as a funding decision. The hardest uncertainty is the effort to reproduce event and actor behavior. A full production date needs measured throughput.
 
 | Phase | Owner and indicative time | Exit condition |
 | --- | --- | --- |
-| 0 · Evidence | Tools and graphics, current | Inventory, stage census, movie decode and one static scene in PPSSPP complete. Physical baseline pending. |
+| 0 · Evidence | Tools and graphics | Inventory, stage census, movie decode and one static scene in PPSSPP complete. Physical baseline pending. |
 | 1 · Hardware and reference | Platform engineer and QA, 1–2 weeks | Log real CPU/GE time, memory, I/O and button latency. Capture a reference path from Episode 1 and document event timing, UI and save state. |
 | 2 · One connected location | Tools, graphics and gameplay engineers, 4–8 weeks | Two connected sectors with aligned collision, camera, animated actor, streaming, contextual prompts and one door transition on PSP-1000. In parallel, prove one localized movie and a two-device networking test. |
 | 3 · Playable section | Gameplay, animation, UI, audio and QA, 8–16 additional weeks | Boot from title, play the opening route through an encounter and checkpoint, retry, save, cold-load and resume. Include partner behavior, audio, a scanner interaction where authored, and an early touch puzzle as a separate fixture if necessary. Meet memory and pacing gates. |
@@ -162,7 +168,7 @@ The estimates below are planning ranges for a small experienced team with dedica
 
 ### Next implementation tickets
 
-1. Complete the [graphics and runtime work packages](GRAPHICS_OVERHAUL.md) for the connected route. Keep the [existing reference take](PARITY.md), checkpoint behavior and encounter timing as controls.
+1. Repeat the [EP15 device protocol](IMPLEMENTATION.md#physical-psp-protocol) using a PSP-1000 and representative sticks. Compare the same scripted state sequence with live play. Review the doorway, long passage and galley on the LCD. Use the trace to prioritize bottlenecks before adding content.
 2. Prove `32_090_0`, `72_090_0` and `c1_010_0` with event audio and subtitles. Measure memory during skip and return to a room. Use the same tests for the remaining clips.
 3. Verify cold reload and interrupted saves on hardware. Demonstrate one two-player room with reward reconciliation before scaling to all Raid stages.
 
@@ -170,7 +176,7 @@ The estimates below are planning ranges for a small experienced team with dedica
 
 | Test set | Required outcome |
 | --- | --- |
-| Automated build | Re-run `make audit`, `make movies`, `make test`, `make` and `make smoke`. Add unknown-format, broken dependency, hidden-placeholder and over-budget failures to CI. Keep image-dependent jobs local. |
+| Automated build | Use `make check` for a source checkout. Locally run `make host-check`, `make replay-fight` with a fresh name and `make review` against the approved control. Re-run `make audit` and `make movies` for content pipeline changes. Reserve `make` and `make smoke` for viewer regression. Keep game data and generated reports off hosted runners. |
 | Real hardware | PSP-1000 is the minimum. Test PSP-2000/3000, Go storage and E1000 offline. Use PPSSPP software and accelerated rendering for regression. Require physical evidence for timing, controls, audio, networking and power behavior. |
 | Functional parity | Record expected and actual outcomes for every episode, Raid stage/tier, puzzle, encounter variant, mission and unlock. Verify fresh game, cleared profile, all difficulty modes and all supported language combinations. |
 | Stability | Four-hour mixed-mode soak on the minimum model, 100 door round trips, 50 suspend/resume cycles, repeated save interruption, two-device reconnect and storage removal. No unbounded memory growth, unrecoverable progress loss, duplicated rewards, crashes or softlocks. |

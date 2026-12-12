@@ -23,3 +23,7 @@ CLIP(SINK,       "UZf.7",       "",            "UZf.7")
 CLIP(OVERCOME,   "UZf.8",       "",            "UZf.8")
 CLIP(BREAK,      "UZf.14",      "",            "UZf.14")
 CLIP(COLLAPSE,   "",            "",            "EP.97")
+// Append to keep all existing IDs stable in captured encounter traces.
+CLIP(BACK,       "B1.22+HG.22", "",            "")
+CLIP(LEFT,       "B1.23+HG.23", "",            "")
+CLIP(RIGHT,      "B1.24+HG.24", "",            "")

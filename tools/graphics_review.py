@@ -2,7 +2,9 @@
 from hashlib import sha256
 from html import escape
 import json
+import os
 from pathlib import Path
+from urllib.parse import quote
 import re
 import shutil
 import subprocess
@@ -12,7 +14,7 @@ def paired_views(out, stick):
     """Only pair current, identified source files from the same parity report."""
     parity = out.parent/"parity"
     path = parity/"report.json"
-    if not path.is_file():
+    if stick is None or not path.is_file():
         return [], []
     events, stale = [], []
     ffmpeg = shutil.which("ffmpeg")
@@ -48,8 +50,10 @@ def paired_views(out, stick):
 def generate(out, stick, audit):
     events, stale = paired_views(out, stick)
     data = dict(audit=audit,events=events,stale=stale,
-                parity=(out.parent/"parity/index.html").is_file())
+                parity=stick is not None and (out.parent/"parity/index.html").is_file())
     template = Path(__file__).with_suffix(".html").read_text()
+    docs = Path(__file__).resolve().parents[1]/"docs"
+    template = template.replace("../../docs/", quote(os.path.relpath(docs,out))+"/")
     # Populate the first valid pair while the document parses. Missing assets
     # leave no image elements to request, including on a capture-free checkout.
     initial = next((r for r in events if r["event"]=="lock"),events[0] if events else None)

@@ -107,7 +107,7 @@ static void grapple(Game *g,const Pack *p,Command cmd) {
         }
     } else if (g->stage==GRABBED) {
         unsigned age=GRAB_TICKS-g->timer;
-        if (cmd.use && !g->tap_down) {
+        if (cmd.use && (cmd.edge_input || !g->tap_down)) {
             ++g->taps;
             g->contact=3;
         }

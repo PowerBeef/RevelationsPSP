@@ -1,13 +1,37 @@
 #pragma once
-#include <math.h>
-#include <stdint.h>
-#include <stdbool.h>
+#include "spatial.h"
 #include <stddef.h>
 
-typedef struct { unsigned vertices, indices, tex, nv, ni, w, h, max_level; float x, z, radius; } Batch;
-typedef struct { unsigned count, floors, nf, walls, nw, bins, chart_count, rig; Batch batch[]; } Scene;
-typedef struct { char magic[4]; unsigned rooms[7], actor, partner, enemy, audio, samples, size, effects; } Pack;
-typedef struct { float x, y, z; } Vec;
+enum { WORLD_SKY=1<<12, WORLD_INDEXED=1<<16, WORLD_DECAL=1<<17 };
+typedef struct {
+    unsigned vertices,indices,tex,nv,ni,w,h,max_level;
+    union { unsigned first,remap; };
+    union { unsigned total,rigid; };
+    unsigned bounds;
+} Batch;
+typedef struct {
+    unsigned count, floors, nf, walls, nw, bins, chart_count;
+    union { unsigned rig,lighting; };
+    Batch batch[];
+} Scene;
+typedef struct { char magic[4]; unsigned rooms[7], actor, partner, enemy, audio, samples, size, effects, props,
+    resident, arena, pages, directory, lettering, lock_clip, fans, reserved; } Pack;
+typedef struct { uint8_t x,y,w,advance; } Glyph;
+typedef struct { Glyph glyphs[96]; uint32_t colors[16]; uint8_t sheet[16384]; } Typeface;
+_Static_assert(sizeof(Typeface)==16832 && offsetof(Typeface,sheet)%16==0,"T4 interface atlas");
+typedef struct { unsigned object,portal,offset,count; float x,y,z,yaw; } Prop;
+_Static_assert(sizeof(Pack)==96 && sizeof(Prop)==32,"EP15 portal layout");
+_Static_assert(sizeof(Batch)==44 && sizeof(Bounds)==24,"EP15 cell layout");
+typedef struct { Vec position; float radians; } Rotor;
+typedef struct {
+    unsigned count,duration,room,reserved;
+    Rotor rotors[3];
+    Batch batch;
+} FanBank;
+_Static_assert(sizeof(FanBank)==108 && offsetof(FanBank,batch)==64,"EP15 fan layout");
+static inline float fan_angle(const FanBank *bank,unsigned i,unsigned tick) {
+    return bank->rotors[i].radians*(tick%bank->duration)/(bank->duration-1);
+}
 typedef struct { Vec a, b, c; } Floor;
 typedef struct { float x, z, x2, z2, bottom, top; } Wall;
 typedef struct { float x, z; } Point2;
@@ -32,15 +56,17 @@ typedef struct {
     bool running, aimed, fired, assisted, damaged;
 
     float y, stride, motion, backstep;
-    unsigned fade, target, tick, saved, failed;
-    bool paused, map, step, door, save;
+    unsigned fade, target, tick, arrived, saved, failed, release, read_error;
+    bool paused, map, step, door, save, lock_focus;
 } Game;
 typedef struct {
     float horizontal, forward;
     bool run, strafe, use, reverse, pause, map, fire, focus;
+    // Hardware samples already preserve rising edges between ticks. Scripted
+    // tests can also supply a held level to exercise failure and retry.
+    bool edge_input;
 } Command;
 
-static const float pi = 3.14159265f;
 static const unsigned char *bytes(const Pack *p) { return (const unsigned char *)p; }
 static const Scene *area(const Pack *p, unsigned room) {
     return (const Scene *)(bytes(p)+p->rooms[room]);
@@ -52,6 +78,7 @@ static float limit(float x, float a, float b) { return x<a?a:x>b?b:x; }
 static float squared(float x, float z) { return x*x + z*z; }
 
 #include "rig.h"
+#include "lighting.h"
 
 static bool floor_at(const Pack *p, const Scene *s, float x, float z, float *height) {
     const Floor *f = (const Floor *)(bytes(p)+s->floors);
@@ -80,7 +107,8 @@ static bool blocked(const Pack *p, const Scene *s, float x, float z,
     const Wall *base=walls(p,s);
     for (unsigned i=index[cell];i<index[cell+1];++i) {
         const Wall *w=base+index[i];
-        if (w->bottom>high || w->top<low || w->x>x+radius || w->x2<x-radius) continue;
+        if (w->x>x+radius) break; // Buckets are sorted by their left extent.
+        if (w->bottom>high || w->top<low || w->x2<x-radius) continue;
         float dx=w->x2-w->x, dz=w->z2-w->z;
         float t=limit(((x-w->x)*dx+(z-w->z)*dz)/squared(dx,dz),0,1);
         if (squared(x-w->x-t*dx,z-w->z-t*dz)<radius*radius) return true;
@@ -107,6 +135,18 @@ static const Door doors[] = {
 #define DOOR_COUNT (sizeof doors/sizeof doors[0])
 static const Progress start = {-4.35f,181.04f,-1.570796f,0,0};
 
+// The camera must be able to retract to any legal shoulder pivot, even
+// when the level geometry leaves a hole for a movable hatch.
+static inline bool inside_panel(unsigned room,float x,float z) {
+    for (unsigned i=0;i<DOOR_COUNT;i++) {
+        const Door *d=&doors[i];
+        if (d->room!=room) continue;
+        float dx=fabsf(x-d->x),dz=fabsf(z-d->z);
+        if (d->side?(dx<.4f && dz<.93f):(dz<.4f && dx<.93f)) return true;
+    }
+    return false;
+}
+
 static bool legal(const Pack *p, Progress loc, float *y) {
     if (loc.room>=7 || loc.done>1 || !isfinite(loc.x) || !isfinite(loc.z) ||
         !isfinite(loc.yaw) || fabsf(loc.yaw)>7) return false;
@@ -115,12 +155,7 @@ static bool legal(const Pack *p, Progress loc, float *y) {
     if (loc.room==4 && loc.z>122.68f && loc.x> -4.59f) return false;
     const Scene *s=area(p,loc.room);
     if (!floor_at(p,s,loc.x,loc.z,y)) return false;
-    for (unsigned i=0; i<DOOR_COUNT; i++) {
-        const Door *d=&doors[i];
-        if (d->room!=loc.room) continue;
-        float dx=fabsf(loc.x-d->x), dz=fabsf(loc.z-d->z);
-        if (d->side ? (dx<.4f && dz<.93f) : (dz<.4f && dx<.93f)) return false;
-    }
+    if (inside_panel(loc.room,loc.x,loc.z)) return false;
     return !blocked(p,s,loc.x,loc.z,*y+.22f,*y+1.6f,.275f);
 }
 
@@ -156,6 +191,14 @@ static void move(Game *g, const Pack *p, float x, float z) {
     }
 }
 
+static inline unsigned gait_clip(const Game *g,bool lock) {
+    if (lock) return g->gait;
+    if (g->gait==MOTION_AIM_BACK) return MOTION_BACK;
+    if (g->gait==MOTION_AIM_LEFT) return MOTION_LEFT;
+    if (g->gait==MOTION_AIM_RIGHT) return MOTION_RIGHT;
+    return g->running?MOTION_RUN:MOTION_WALK;
+}
+
 #include "combat.h"
 
 // One 30 Hz simulation tick. Axis separation slides along obstacles.
@@ -163,6 +206,8 @@ static void move(Game *g, const Pack *p, float x, float z) {
 static void advance(Game *g, const Pack *p, Command cmd) {
     g->step=g->door=g->save=g->fired=g->assisted=g->damaged=false;
     g->kicked=g->close_hit=false;
+    if (g->release && (g->fade || (!g->paused && !g->map && !cmd.pause && !cmd.map)))
+        --g->release;
     if (g->fade) {
         if (--g->fade==12) {
             Progress landing=doors[g->target].landing;
@@ -173,7 +218,7 @@ static void advance(Game *g, const Pack *p, Command cmd) {
                 g->ammo=ammo;
                 g->reserve=reserve;
                 g->fade=12;
-                g->tick=tick;
+                g->tick=g->arrived=tick;
                 g->save=true;
             } else g->failed=120;
         }
@@ -184,10 +229,11 @@ static void advance(Game *g, const Pack *p, Command cmd) {
     if (cmd.map) { g->map=!g->map; return; }
     if (g->map) return;
     if (g->saved) --g->saved;
+    if (g->read_error) --g->read_error;
     if (g->failed) --g->failed;
     ++g->tick;
     if (g->stage==LOST || g->stage==DYING) {
-        bool retry=cmd.use && !g->tap_down && (g->stage==LOST || g->timer<DEATH_TICKS-30);
+        bool retry=cmd.use && (cmd.edge_input || !g->tap_down) && (g->stage==LOST || g->timer<DEATH_TICKS-30);
         g->tap_down=cmd.use;
         if (retry) { resume_fight(g,p,g->retry,g->retry_ammo,g->retry_reserve); return; }
         if (g->stage==LOST) return;
@@ -198,11 +244,16 @@ static void advance(Game *g, const Pack *p, Command cmd) {
     }
     if (cmd.use && at_drain(g)) { encounter(g); return; }
     int door=fighting(g)?-1:near_door(g->pos);
+    // Holding focus through impact lets the player see the falling links.
+    // Cross can still open the released hatch on the very next tick.
+    g->lock_focus=false;
     // A separate interaction opens the hatch after breaking its padlock.
     if (door==0 && !g->unlocked) {
         if (cmd.fire && g->ammo) {
             --g->ammo;
             g->fired=g->unlocked=true;
+            g->lock_focus=cmd.focus;
+            g->release=LOCK_FRAMES;
             return;
         }
         door=-1;
@@ -234,10 +285,21 @@ static void advance(Game *g, const Pack *p, Command cmd) {
     float x=g->pos.x, z=g->pos.z;
     if (dx) move(g,p,dx,0);
     if (dz) move(g,p,0,dz);
+    // Use the new facing for the view and pose. A quick turn can enter
+    // or leave the latch's cone without taking a step.
+    g->lock_focus=cmd.focus && !g->pos.room && (!g->unlocked || g->release) &&
+                  near_door(g->pos)==0;
     float travel=sqrtf(squared(g->pos.x-x,g->pos.z-z));
-    g->gait=side>fabsf(f)?MOTION_AIM_RIGHT:-side>fabsf(f)?MOTION_AIM_LEFT:
-            f<0?MOTION_AIM_BACK:MOTION_AIM_WALK;
-    float phase=g->stride+travel/(lock?1.58f:1.44f);
+    // Match the planted foot to the motion that survived wall sliding.
+    // Retain the current gait through the last blended frames of a stop.
+    if (travel>.00001f) {
+        float tx=g->pos.x-x,tz=g->pos.z-z;
+        float fwd=tx*sinf(yaw)-tz*cosf(yaw),right=tx*cosf(yaw)+tz*sinf(yaw);
+        g->gait=right>fabsf(fwd)?MOTION_AIM_RIGHT:-right>fabsf(fwd)?MOTION_AIM_LEFT:
+                fwd<0?MOTION_AIM_BACK:MOTION_AIM_WALK;
+    }
+    float phase=g->stride;
+    if (travel>.00001f) phase+=travel/cycle_metres(p,p->actor,gait_clip(g,lock));
     g->step=(int)(phase*2)!=(int)(g->stride*2);
     g->stride=phase-floorf(phase);
     g->motion+=limit(fminf(travel*24,1)-g->motion,-.25f,.25f);

@@ -8,8 +8,12 @@
 #include <stdlib.h>
 #include "save.h"
 #include "audio.h"
+#ifndef CAPTURE
+#define EPISODE_POWER
+#include "controls.h"
+#endif
 #include "../platform.h"
-#include "display.h"
+
 
 PSP_MODULE_INFO("Revelations Episode 1",0,0,3);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -25,7 +29,7 @@ static FILE *soundtrack;
 #endif
 #endif
 static Sounds sounds;
-#ifdef CAPTURE
+#if defined(CAPTURE) || defined(PROFILE)
 #define FOLDER "ms0:/PSP/SAVEDATA/REVE02TEST"
 #else
 #define FOLDER "ms0:/PSP/SAVEDATA/REVE02"
@@ -34,10 +38,16 @@ static const char *const slots[]={FOLDER "/A.BIN",FOLDER "/B.BIN"};
 
 static int channel, worker;
 static volatile bool audio_error;
+#include "telemetry.h"
+#include "stream.h"
+#include "display.h"
 static int audio_worker(SceSize n, void *data) {
     (void)n; (void)data;
     static int16_t buf[2][1024*2] __attribute__((aligned(64)));
     unsigned page=0;
+#ifdef PROFILE
+    unsigned audio_time=now_us();
+#endif
     while (!quit) {
         mix(&mixer,&sounds,&episode,buf[page],1024);
         if (sceAudioOutputBlocking(channel,PSP_AUDIO_VOLUME_MAX,buf[page])<0) {
@@ -47,6 +57,8 @@ static int audio_worker(SceSize n, void *data) {
 #ifdef ENCOUNTER
         if (soundtrack && fwrite(buf[page],4,1024,soundtrack)!=1024) audio_error=true;
 #endif
+        MEASURE(unsigned next=now_us(); if (next-audio_time>35000) ++mix_late;
+                audio_time=next; audio_samples+=1024);
         page^=1;
 #ifdef CAPTURE
         played+=1024;
@@ -72,29 +84,93 @@ static void sound_stop(void) {
     sceAudioChRelease(channel);
 }
 
-static void save_game(Game *g) {
-    sceIoMkdir("ms0:/PSP",0777);
-    sceIoMkdir("ms0:/PSP/SAVEDATA",0777);
-    sceIoMkdir(FOLDER,0777);
-    if (commit(slots,&episode,g)) {
-        ++sounds.saved;
-        g->saved=65;
-        g->failed=0;
-    } else g->failed=120;
+#include "saver.h"
+
+// Publish tick events before another tick can overwrite a one-shot flag.
+static void complete_tick(Game *g,unsigned old_tick) {
+    sounds.room=g->pos.room;
+    sounds.muted=g->paused || g->map;
+    if (g->step) ++sounds.step;
+    if (g->door) ++sounds.door;
+    if (g->stage==QUIET && g->fired) ++sounds.burst;
+    else if (old_tick!=g->tick) combat_audio(&sounds,g);
+    if (g->damaged || (old_tick!=g->tick && g->stage==REVEAL && g->timer==REVEAL_TICKS))
+        ++sounds.alarm;
+    if (g->save) save_game(g);
+    MEASURE(sample.step_us+=trace_lap());
+    pose_tick(&episode,g);
+    MEASURE(sample.pose_us+=trace_lap());
 }
 
 #ifndef CAPTURE
-static Command input(SceCtrlData pad, unsigned edge) {
-    unsigned held=pad.Buttons;
-    float x=(pad.Lx-128)/127.f, y=(128-pad.Ly)/127.f;
-    float mag=sqrtf(x*x+y*y);
-    float gain=mag>.18f?(fminf(1,mag)-.18f)/(.82f*mag):0;
-    x*=gain; y*=gain;
-    if (held&(PSP_CTRL_LEFT|PSP_CTRL_RIGHT)) x=!!(held&PSP_CTRL_RIGHT)-!!(held&PSP_CTRL_LEFT);
-    if (held&(PSP_CTRL_UP|PSP_CTRL_DOWN)) y=!!(held&PSP_CTRL_UP)-!!(held&PSP_CTRL_DOWN);
-    return (Command){x,y,held&PSP_CTRL_RTRIGGER,held&PSP_CTRL_LTRIGGER,
-        edge&PSP_CTRL_CROSS,edge&PSP_CTRL_CIRCLE,edge&PSP_CTRL_START,edge&PSP_CTRL_SELECT,
-        held&PSP_CTRL_SQUARE,held&PSP_CTRL_TRIANGLE};
+static void startup_error(const char *reason);
+#include "loading.h"
+static void resume_clock(void) {
+    scePowerSetClockFrequency(333,333,166);
+    stage_maps();
+    reset_input(true);
+    MEASURE(sample.flags2|=2);
+}
+static void live_update(Game *g) {
+    unsigned batches=0;
+    if (active_epoch!=resume_epoch) resume_clock();
+    if (loading.kind) { service_load(g); return; }
+    collect_controls();
+    MEASURE(sample.ticks=0);
+    for (;;) {
+        unsigned due=clock_add(&sim,sceKernelGetSystemTimeLow());
+        if (!due) {
+            unsigned left=(STEP_SCALE-(unsigned)sim.debt+29)/30;
+#ifdef PROFILE
+            unsigned wait_begin=now_us();
+#endif
+            if (left>300) sceKernelDelayThread(left-150);
+            collect_controls();
+            if (active_epoch!=resume_epoch) resume_clock();
+            MEASURE(last_clock=now_us(); sample.idle_us+=last_clock-wait_begin);
+            continue;
+        }
+        for (unsigned i=0;i<due;i++) {
+            if (sim.debt<STEP_SCALE) break;
+            if (g->fade==13 && !room_ready(&episode,doors[g->target].landing.room)) {
+                loading.kind=HATCH_WAIT;
+                loading.phase=0;
+                service_load(g);
+                return;
+            }
+            unsigned deadline=clock_step(&sim);
+            unsigned edge=pad_consume(&pads,deadline);
+            unsigned previous=g->tick;
+            Command command=input(pads.held,edge);
+            MEASURE(++sample.ticks; sample.sequence=pads.sequence; trace_command(command);
+                    sample.pad_stamp=pads.held.stamp; sample.flags2|=128; sample.edges|=edge;
+                    sample.input_age=now_us()-pads.held.stamp;
+                    if (pads.dropped) sample.errors|=8;
+                    if (sim.debt/STEP_SCALE>sample.debt) sample.debt=sim.debt/STEP_SCALE);
+            bool menu=g->paused || g->map;
+#ifdef PROFILE
+            if (g->paused && (edge&PSP_CTRL_SELECT)) { quit=1; return; }
+#endif
+            if (g->paused && (edge&(PSP_CTRL_UP|PSP_CTRL_SQUARE|PSP_CTRL_TRIANGLE))) {
+                menu_jump(g,edge);
+                service_load(g);
+                return;
+            }
+            game_step(g,command);
+            complete_tick(g,previous);
+            if (menu!=(g->paused || g->map) || active_epoch!=resume_epoch) {
+                if (active_epoch!=resume_epoch) resume_clock();
+                else reset_input(true);
+                return;
+            }
+        }
+        // Service controls between catch-up batches. Skip the optional
+        // presentation if another whole tick was already owed.
+        // A sustained overload must still show progress. Leave remaining
+        // debt on the clock for the next frame instead of discarding time.
+        if (sim.debt<STEP_SCALE || ++batches>=MAX_BATCHES || quit) return;
+        collect_controls();
+    }
 }
 #else
 #include "replay.h"
@@ -126,7 +202,59 @@ static bool write_frame(FILE *file) {
 }
 #endif
 
-int main(void) {
+#ifdef GALLERY
+#include "gallery.h"
+#endif
+
+// This view needs only the resident glyphs, even with an unreadable PSAR.
+// A scripted run saves the exact diagnostic and exits without operator input.
+static void startup_error(const char *reason) {
+    sceGuStart(GU_DIRECT,list);
+    sceGuClearColor(0xff16100c);
+    sceGuClear(GU_COLOR_BUFFER_BIT);
+    used=ui_overflow=0;
+    rect(35,57,410,154,dark);
+    rect(35,57,4,154,gold);
+    label(56,81,"COULD NOT START EPISODE",gold);
+    label(56,115,reason,white);
+    label(56,137,"CHECK MEMORY STICK AND EBOOT",white);
+    label(56,178,"CROSS   EXIT",teal);
+    flush_ui();
+    sceGuFinish();
+    sceGuSync(0,0);
+    sceDisplayWaitVblankStart();
+    sceGuSwapBuffers();
+#ifdef CAPTURE
+    FILE *error=fopen("ms0:/io-error.txt","w");
+    if (error) { fprintf(error,"%s\n",reason); fclose(error); }
+#ifndef BENCH
+    capture("ms0:/io-error.raw");
+#endif
+#else
+    bool released=false;
+    while (!quit) {
+        SceCtrlData pad;
+        if (sceCtrlReadBufferPositive(&pad,1)<=0) break;
+        if (!(pad.Buttons&PSP_CTRL_CROSS)) released=true;
+        else if (released) break;
+    }
+#endif
+}
+
+#ifdef BENCH
+static bool confirmed_run(const Game *g) {
+    Record rec;
+    Game reload;
+    return g->pos.done && newest(slots,&episode,&rec)>=0 && rec.pos.done &&
+        restore(&reload,&episode,&rec) && reload.pos.room==6 && reload.y< -5.9f &&
+        reload.ammo==g->ammo && reload.reserve==g->reserve && save_confirmed==save_requested;
+}
+#endif
+
+int main(int argc,char **argv) {
+#ifdef PROFILE
+    unsigned boot_start=now_us();
+#endif
     int thread=sceKernelCreateThread("Exit thread",callbacks,0x11,4096,0,NULL);
     if (thread>=0) sceKernelStartThread(thread,0,NULL);
     scePowerSetClockFrequency(333,333,166);
@@ -134,16 +262,37 @@ int main(void) {
     sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
     sceKernelDcacheWritebackAll();
     graphics();
+    build_lens();
+    if (!start_stream(argc?argv[0]:NULL)) {
+        startup_error(boot_message);
+        stop_stream(); sceGuTerm(); sceKernelExitGame(); return 1;
+    }
+    prepare_actor_bounds(&episode);
+#ifdef GALLERY
+    gallery();
+    stop_stream();
+    sceGuTerm();
+    sceKernelExitGame();
+    return 0;
+#endif
     Game g={0};
     place(&g,&episode,start);
+#ifndef BENCH
     Record record;
+#endif
     mixer.cursor=episode.samples*441;
 #ifdef ENCOUNTER
     soundtrack=fopen("ms0:/audio.s16le","wb");
     unsigned audio_start=0;
 #endif
     bool sound_ok=sound_start();
-#ifdef CAPTURE
+    start_saves();
+#ifdef BENCH
+    unsigned frame=0, cleared=0;
+#ifdef SOAK
+    unsigned pass=1;
+#endif
+#elif defined(CAPTURE)
     unsigned frame=0, captured=0, peak=0, cleared=0;
     bool landed=false;
 #ifdef ENCOUNTER
@@ -162,27 +311,58 @@ int main(void) {
     FILE *events=fopen("ms0:/events.csv","w");
     if (events) fprintf(events,"event,seconds,room,hp,enemy_hp,shots,hits,assists,damage_taken,ammo,reserve,grabs,escapes,taps\n");
 #else
-    unsigned last=0;
     if (newest(slots,&episode,&record)>=0) restore(&g,&episode,&record);
+#endif
+    if (!require_room(g.pos.room,-1,true)) {
+        startup_error(boot_message);
+        quit=1;
+    }
+#ifdef PROFILE
+#ifdef BENCH
+    const unsigned scripted=1;
+#else
+    const unsigned scripted=0;
+#endif
+    if (!quit) trace_open(&episode,scripted,now_us()-boot_start);
+    if (!quit && (trace_fd<0 || trace_failed)) {
+        startup_error("CANNOT CREATE PROFILE LOG");
+        quit=1;
+    }
+#endif
+#ifndef CAPTURE
+    reset_input(true);
+    sim.debt=STEP_SCALE;
 #endif
     unsigned tick=sceDisplayGetVcount();
     while (!quit) {
-        unsigned previous_tick=g.tick;
+        MEASURE(if (trace_failed) { startup_error("PROFILE LOG FAILED"); quit=1; }
+                trace_begin(loader,save_thread));
+        if (quit) break;
+        poll_saves(&g,false);
+#ifdef SOAK
+        if (cleared>12) {
+            // A measured break between complete routes. Keep the same audio,
+            // save, page and telemetry workers alive for the entire session.
+            sample.flags2|=256;
+            poll_saves(&g,true);
+            if (!confirmed_run(&g) || !require_room(0,-1,true) || !place(&g,&episode,start)) {
+                g.pos.done=0;
+                quit=1;
+                break;
+            }
+            frame=cleared=0;
+            ++pass;
+            reset_view();
+        }
+#endif
 #ifndef CAPTURE
-        SceCtrlData pad={.Lx=128,.Ly=128};
-        sceCtrlPeekBufferPositive(&pad,1);
-        unsigned edge=pad.Buttons&~last;
-        last=pad.Buttons;
-        if (g.paused && (edge&PSP_CTRL_UP)) {
-            place(&g,&episode,doors[10].landing);
-        } else if (g.paused && (edge&PSP_CTRL_SQUARE)) {
-            if (newest(slots,&episode,&record)>=0) restore(&g,&episode,&record);
-            else { g.paused=false; g.failed=100; }
-        } else if (g.paused && (edge&PSP_CTRL_TRIANGLE)) {
-            place(&g,&episode,start);
-        } else advance(&g,&episode,input(pad,edge));
+        live_update(&g);
+        if (quit) break;
 #else
+        unsigned previous_tick=g.tick;
+#ifndef BENCH
         unsigned before=g.stage, was_fade=g.fade;
+#endif
         ++frame;
         Command controls={0};
 #ifdef ENCOUNTER
@@ -195,30 +375,64 @@ int main(void) {
             if (frame==1) audio_start=played;
             controls=replay(&g);
         }
-        advance(&g,&episode,controls);
+        game_step(&g,controls);
         float seconds=(frame-1)/30.f;
 #else
-        if (frame==8 || frame==12) { controls.map=true; advance(&g,&episode,controls); }
-        else if (frame>15) { controls=replay(&g); advance(&g,&episode,controls); }
+        if (frame==8 || frame==12) { controls.map=true; game_step(&g,controls); }
+        else if (frame>15) { controls=replay(&g); game_step(&g,controls); }
+        MEASURE(trace_command(controls); sample.sequence=frame;
+                sample.ticks=frame==8 || frame==12 || frame>15);
+#ifndef BENCH
         float seconds=((int)frame-5)/30.f;
 #endif
 #endif
-        sounds.room=g.pos.room;
-        if (g.step) ++sounds.step;
-        if (g.door) ++sounds.door;
-        if (g.stage==QUIET && g.fired) ++sounds.burst;
-        else if (previous_tick!=g.tick) combat_audio(&sounds,&g);
-        if (g.damaged || (g.stage==REVEAL && g.timer==REVEAL_TICKS && !g.paused && !g.map))
-            ++sounds.alarm;
-        if (g.save) save_game(&g);
-        draw_game(&episode,&g,sound_ok && !audio_error);
-        do { sceDisplayWaitVblankStart(); } while (sceDisplayGetVcount()-tick<2);
-#ifdef CAPTURE
-        unsigned vblanks=sceDisplayGetVcount()-tick;
+        complete_tick(&g,previous_tick);
 #endif
-        tick=sceDisplayGetVcount();
+#ifndef CAPTURE
+        if (loading.kind) draw_loading();
+        else
+#endif
+            draw_game(&episode,&g,sound_ok && !audio_error);
+        MEASURE(sample.ready_wall_us=now_us()-sample.begin_us);
+        // Capture builds always present one simulation sample per frame.
+        // Live play catches up using elapsed time, independent of this cap.
+        do { sceDisplayWaitVblankStart(); } while (sceDisplayGetVcount()-tick<2);
+        unsigned count=sceDisplayGetVcount();
+#if defined(CAPTURE) || defined(PROFILE)
+        unsigned vblanks=count-tick;
+#endif
+        tick=count;
         sceGuSwapBuffers();
-#ifdef CAPTURE
+        MEASURE(trace_present(&g,vblanks,tick,poses[0].clip|(poses[1].clip<<8)|(poses[2].clip<<16)));
+#ifdef BENCH
+        if (g.pos.done) ++cleared;
+#ifdef SOAK
+        if (cleared>12 && pass==5) quit=1;
+#else
+        if (cleared>12) quit=1;
+#endif
+        if (frame>4500 || g.stage==LOST || g.read_error) quit=1;
+#elif defined(CAPTURE)
+        if (g.read_error) {
+            // Preserve one clear frame of the still playable source room.
+            // An unattended replay must not retry a damaged archive forever.
+            capture("ms0:/io-error.raw");
+            FILE *error=fopen("ms0:/io-error.txt","w");
+            if (error) {
+                fprintf(error,"CROSSING CANCELLED room=%u ready=%d fade=%u ammo=%u save=%d\n",
+                        g.pos.room,room_ready(&episode,g.pos.room),g.fade,g.ammo,g.save);
+                fclose(error);
+            }
+            if (trace) fclose(trace);
+            if (events) fclose(events);
+#ifdef ENCOUNTER
+            if (losing && failure) fclose(failure);
+            if (video) fclose(video);
+            if (losing && miss) fclose(miss);
+#endif
+            quit=1;
+            break;
+        }
         if (submitted>peak) peak=submitted;
 #ifdef ENCOUNTER
         if (losing) {
@@ -317,6 +531,7 @@ int main(void) {
             if (video && fclose(video)!=0) written=0;
 #endif
             capture("ms0:/end.raw");
+            poll_saves(&g,true);
             int slot=newest(slots,&episode,&record);
             Game reload;
             bool loaded=slot>=0 && record.pos.done && restore(&reload,&episode,&record) &&
@@ -334,10 +549,19 @@ int main(void) {
         }
 #endif
     }
+    stop_saves(&g);
+    stop_stream();
     if (sound_ok) sound_stop();
 #ifdef ENCOUNTER
     if (soundtrack) fclose(soundtrack);
 #endif
+#ifdef BENCH
+    if (cleared<=12 || !confirmed_run(&g)) g.pos.done=0;
+#ifdef SOAK
+    if (pass!=5) g.pos.done=0;
+#endif
+#endif
+    MEASURE(trace_close(g.pos.done,sound_ok && !audio_error));
     sceGuTerm();
     sceKernelExitGame();
     return 0;

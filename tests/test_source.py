@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -62,6 +63,21 @@ class SourceOnly(unittest.TestCase):
         (self.work / "dummy.PBP").write_text("Synthetic file")
         self.git("add", "-f", "--", "dummy.PBP")
         self.git("commit", "-qm", "Disallowed path", fail=True)
+
+    def test_working_check_includes_new_and_unstaged_sources(self):
+        self.git("add", "--", "README.md")
+        self.git("commit", "-qm", "Clean index")
+        def check():
+            return subprocess.run([sys.executable,"tools/check_source.py","--working"],
+                                  cwd=self.work, env=self.env, capture_output=True, text=True)
+        (self.work/"ignored.bin").write_bytes(b"\0")
+        self.assertEqual(check().returncode, 0)
+        new = self.work/"tools/new.py"
+        new.write_bytes(b"example\0")
+        self.assertIn("new.py",check().stderr)
+        new.write_text("# example\n")
+        self.info.write_bytes(b"\0")
+        self.assertIn("README.md",check().stderr)
 
     def test_staged_blob_is_checked_even_after_worktree_repair(self):
         self.enable()

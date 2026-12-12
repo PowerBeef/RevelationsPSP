@@ -191,12 +191,12 @@ input[type=checkbox] {width:18px;height:18px;flex:none;margin:0}
  <div class="sub"><strong id="clocks"></strong><div id="times"></div><div id="quality"></div></div>
 </div>
 <p id="viewNote" class="sub"></p>
-<p id="missing" class="notice" hidden>A frame could not be loaded. Run make parity and make graphics-audit to refresh the image pair.</p>
+<p id="missing" class="notice" hidden>A frame could not be loaded. Run make review on a verified capture to refresh the image pair.</p>
 </div>
 <article id="props">
- <div><h3>What the door is missing</h3>
+ <div><h3>Hatch meshes and release</h3>
  <p id="draws"></p>
- <p>Replace the flat panels with the supplied door and chain meshes. Check stencil orientation, the bottom strand and the red lock during the release.</p>
+ <p>The leaf and lock use the supplied meshes. Check stencil orientation, the bottom strand and the red lock during the release.</p>
  <p class="sub">Decoded source textures · Original RGB before PSP quantization</p>
  </div>
  <figure>__DOOR_TEXTURE__<figcaption><strong>Ship door · om1000</strong><span>256 × 256 · 644 triangles</span></figcaption></figure>
@@ -208,8 +208,8 @@ input[type=checkbox] {width:18px;height:18px;flex:none;margin:0}
  <h2>Room geometry at the 95th percentile</h2>
  <label>Cell size <select id="grid"><option value="6">6 metres</option><option value="3" selected>3 metres</option><option value="2">2 metres</option></select></label>
 </div>
-<p>Compare the current horizontal visibility check with a six-plane test of 3D cell bounds. Both use the same world triangles. Each figure is an independent percentile across the replay.</p>
-<div class="legend"><span><i></i>Current host replay</span><span><i class="modeled"></i>Estimated after repacking</span></div>
+<p>The host replay includes six-plane cell tests, clipped triangles, fog cutoffs and both rooms during a crossing. The trial repartitions one room at a time in the horizontal plane. The two series show independent percentiles.</p>
+<div class="legend"><span><i></i>Current host replay</span><span><i class="modeled"></i>Single-room partition trial</span></div>
 <div class="bars header"><span>Location</span><span class="track">World triangles</span><span class="col">Triangles</span><span class="col">Draws / runs</span></div>
 <div id="chart" aria-live="polite"></div>
 <p class="sub">A run merges adjacent visible index ranges with identical state. Actual time depends on list construction, per-cell tests, overdraw and cache behavior.</p>
@@ -217,8 +217,8 @@ input[type=checkbox] {width:18px;height:18px;flex:none;margin:0}
  <h2>Lower passage · projection risk</h2>
  <p>Changing the maximum edge length also changes the chance that a triangle crosses the PSP screen coordinate limit. The highlighted row is the current converter. This test ignores occlusion and GE rounding.</p>
  <div class="scroll" tabindex="0" role="region" aria-label="Edge length, memory and projection estimates">
- <table><thead><tr><th>Maximum edge</th><th>Room triangles</th><th>Mesh KiB</th><th>Flagged views</th><th>Peak candidates</th></tr></thead><tbody id="sweep"></tbody></table></div>
- <p class="sub">Review flagged views against a clipped reference before changing the mesh. The test flags a triangle when its ideal screen overlap reaches 0.5 pixel² after a guard violation.</p>
+ <table><thead><tr><th>Maximum edge</th><th>Room triangles</th><th>Mesh KiB</th><th>Flagged views</th><th>Peak candidates</th><th>Repaired / flagged</th></tr></thead><tbody id="sweep"></tbody></table></div>
+ <p class="sub">A triangle is flagged when its ideal screen overlap reaches 0.5 pixel² after a guard violation. Repairs count the triangle and frame combinations covered by the host clipping test.</p>
 </article>
 <article><h2>Character geometry</h2>
  <p>A trial partition groups triangles into draws with at most eight joints. One-joint pieces can also use a rigid transform. Counts include alternative hand poses and accessories.</p>
@@ -238,17 +238,17 @@ input[type=checkbox] {width:18px;height:18px;flex:none;margin:0}
 <p id="hot" class="sub"></p>
 <article>
  <h2>Texture overlap at a doorway</h2>
- <p>Estimate the main RAM needed to hold two neighboring rooms and selected actors at current texture quality. This exercise reserves 6.50 MiB of the planned 24 MiB application budget for texture storage.</p>
+ <p>Choose a pair to see the recorded page layout. The checkboxes change the texture subtotal only. The PSP reserves a fixed room cache at boot.</p>
  <fieldset><legend>Resident pages</legend>
   <div class="row"><select id="pair" aria-label="Adjacent room pair"></select>
-   <label><input type="checkbox" id="enemy" checked>Enemy</label>
-   <label><input type="checkbox" id="gate" checked>Opening door and chain</label>
+   <label><input type="checkbox" id="enemy">Enemy</label>
+   <label><input type="checkbox" id="gate" checked>Doorway props</label>
   </div>
  </fieldset>
  <p id="ram-text" aria-live="polite"></p><p id="parts" class="sub"></p>
- <p class="sub">Includes Jill and Parker. Excludes future light data, masks and alignment. No page is counted twice across rooms. The opening props add 252 KiB at three mip levels.</p>
+ <p class="sub">Texture subtotals include Jill and Parker. Room maps and prop maps are deduplicated within each pair. Streamed bytes also cover meshes, indices, alignment and any enemy textures needed for the galley.</p>
 </article>
-<article><h2>Current embedded pack</h2>
+<article><h2>Resident and streamed content</h2>
  <p id="weight"></p>
  <div class="scroll" role="region" aria-label="Unique pack bytes by type" tabindex="0"><table>
  <thead><tr><th>Allocation</th><th>Bytes</th><th>Share</th></tr></thead><tbody id="ledger"></tbody>
@@ -274,7 +274,7 @@ const names={
   release3:"Late release",support:"Partner support",defeat:"Final recoil",down:"Collapse",victory:"After the fight"
 };
 const notes={
-  lock:"The warm, lettered door and curved metal links are missing. The PSP uses flat rectangles for the door, two stepped diagonals and a red lock. Check the lower chain and the highlight on each link.",
+  lock:"Check the stencil on the left, chain crossings, red padlock and clearance around the prompt. Compare the angle and distance before evaluating the material.",
   intro:"Compare sky detail, the life ring, rail depth and wet floor. Review the native PSP frame for edge visibility and HUD overlap.",
   lower:"The original has a localized light pool. The two cameras face different surfaces. Align the wall before judging lighting or texture fidelity.",
   inspect:"These frames straddle the interaction. Azahar still shows the drain prompt while the PSP already shows the enemy. Split this event before measuring visual error.",
@@ -294,7 +294,7 @@ function tableRow(target,items,current=false){
   $(target).append(tr);
 }
 $("parity").hidden=!data.parity;
-$("method").textContent="EP04 · "+fmt(probe.all.frames)+" host frames · Physical timing pending";
+$("method").textContent="EP15 · "+fmt(probe.all.frames)+" host frames · Physical timing pending";
 const panels=document.querySelectorAll("[data-panel]");
 function setPanel(name){
   for(const tab of panels){
@@ -358,17 +358,17 @@ if(events.length){
 }
 if(!events.length||data.stale.length){
   $("empty").hidden=false;
-  $("empty").textContent=(events.length?data.stale.length+" old or incomplete pairs were excluded. ":"No verified capture pairs are available. ")+"Refresh the full replay and run make parity followed by make graphics-audit.";
+  $("empty").textContent=(events.length?data.stale.length+" old or incomplete pairs were excluded. ":"No verified capture pairs are available. ")+"Use make review RUN=name after a matching replay to load the comparison.";
 }
 if(["#work","#memory"].includes(location.hash))setPanel(location.hash.slice(1));
 const promptFrame=probe.first_prompt;
 $("draws").textContent=promptFrame?
-  "At frame "+promptFrame.frame+", the locked hatch takes "+promptFrame.panels+" of "+promptFrame.draws+" explicit draw calls.":"The current hatch uses untextured panels.";
+  "At frame "+promptFrame.frame+", the locked hatch takes "+promptFrame.prop_draws+" of "+promptFrame.draws+" explicit draw calls.":"Hatch measurement unavailable.";
 for(const f of $("props").querySelectorAll("figure"))f.hidden=!f.querySelector("img");
 if(!Object.keys(source.previews).length)$("props").querySelector(".sub").textContent="FFmpeg enables the local texture previews.";
 
 function plot(){
-  const m=$("grid").value, max=Math.max(...probe.rooms.map(r=>r.world_triangles.p95));
+  const m=$("grid").value, max=Math.max(1,...probe.rooms.flatMap(r=>[r.world_triangles.p95,r["tri"+m].p95]));
   $("chart").replaceChildren();
   [...probe.rooms,probe.all].forEach((r,i)=>{
     const row=document.createElement("div");
@@ -399,42 +399,50 @@ function plot(){
 $("grid").onchange=plot;
 plot();
 source.edge_sweep.results.forEach((r,i)=>tableRow("sweep",[
-  r.edge_m?r.edge_m.toFixed(2)+" m":"Unsplit",fmt(r.triangles),fmt(Math.round(r.vertex_index_bytes/1024)),
-  r.risk_frames+" / "+source.edge_sweep.cameras,r.peak_guard_candidates],i===0));
+  r.distant_shaft?"Adaptive shaft":r.edge_m?r.edge_m.toFixed(2)+" m":"Unsplit",fmt(r.triangles),fmt(Math.round(r.vertex_index_bytes/1024)),
+  r.risk_frames+" / "+source.edge_sweep.cameras,r.peak_guard_candidates,fmt(r.repaired)+" / "+fmt(r.triangle_frames)],i===0));
 pack.scenes.slice(7).forEach((r,i)=>{
   const trials=r.palette_trial;
   tableRow("actors",[["Jill","Parker","Ooze"][i],r.bones,r.batches,trials.filter(t=>t.joints===1).length,
     trials.reduce((a,t)=>a+t.palettes.length,0),trials.reduce((a,t)=>a+t.duplicate_vertices,0)]);
 });
-$("skin").textContent="Peak dynamic skin allocation in the replay was "+fmt(probe.all.skin_slots.peak)+" of 10,240 slots. The trial measures partition costs only.";
+const peak=field=>fmt(probe.all[field].peak);
+$("skin").textContent="Peak skin allocation "+peak("skin_slots")+" of "+peak("skin_limit")+
+  " slots · Wet highlights "+peak("gloss_slots")+" of "+peak("gloss_limit")+
+  " · Clipped vertices emitted "+peak("clip_vertices")+" with "+peak("clip_limit")+
+  " scratch slots · Peak mid-frame list restarts "+peak("fallbacks")+".";
 function memory(){
   const color=136*Number($("color").value)*Number($("buffers").value),free=2048-color-272;
   for(const [id,value] of [["rgb",color],["z",272],["space",free]]){
     $(id).style.flex=String(value);
   }
   $("memory-label").textContent=fmt(color)+" KiB color + 272 KiB depth leaves "+fmt(free)+" KiB available.";
-  const budget=free-128-80-128;
-  $("hot").textContent=budget>0?
-    "Allowing 128 KiB for UI, 80 KiB for effects and 128 KiB in reserve would leave "+fmt(budget)+" KiB for frequently sampled textures.":
-    "This layout falls "+fmt(-budget)+" KiB short of the proposed 128 KiB for UI, 80 KiB for effects and 128 KiB reserve.";
-  $("hot").classList.toggle("notice",budget<0);
+  const slack=(free-336)*1024-pack.actor_hot_bytes;
+  $("hot").textContent=fmt(pack.actor_hot_maps)+" lead actor maps use "+kib(pack.actor_hot_bytes)+
+    " in the default build. With 336 KiB reserved, this layout leaves "+kib(Math.abs(slack))+
+    (slack<0?" over capacity.":" unused. The RAM originals stay resident.");
+  $("hot").classList.toggle("notice",slack<0);
 }
 $("buffers").onchange=$("color").onchange=memory;
 memory();
 pack.adjacent_worlds.forEach(({rooms:[a,b]},i)=>$("pair").add(new Option(rooms[a]+" / "+rooms[b],i)));
 function ram(){
-  const area=pack.adjacent_worlds[Number($("pair").value)].map_bytes;
+  const pair=pack.adjacent_worlds[Number($("pair").value)],area=pair.map_bytes;
   const actors=pack.by_type.actor_maps-($("enemy").checked?0:pack.scenes[9].texture_bytes);
-  const props=$("gate").checked?252*1024:0,total=area+actors+props;
-  const remaining=6.5*1024*1024-total;
-  $("ram-text").textContent=kib(total)+" used · "+kib(Math.abs(remaining))+(remaining<0?" over budget":" remaining");
-  $("ram-text").style.color=remaining<0?"var(--amber)":"var(--teal)";
+  const props=$("gate").checked?pair.prop_map_bytes:0,total=area+actors+props;
+  $("ram-text").textContent="Required pages "+kib(pair.streamed_bytes)+" of "+kib(pack.stream_arena)+
+    " · Texture subtotal "+kib(total);
   $("parts").textContent="Room maps "+kib(area)+" · Actors "+kib(actors)+" · Props "+kib(props);
 }
-for(const id of ["enemy","gate","pair"])$(id).onchange=ram;
+$("pair").onchange=()=>{
+  $("enemy").checked=pack.adjacent_worlds[Number($("pair").value)].rooms.includes(6);
+  $("gate").checked=true;
+  ram();
+};
+for(const id of ["enemy","gate"])$(id).onchange=ram;
 ram();
 const cost=source.world_16bit_bytes;
-$("weight").textContent=fmt(pack.bytes)+" bytes in EP04. Raising every world map limit from 256 to 512 would add "+fmt(cost["512"]-cost["256"])+" bytes with three mip levels where available.";
+$("weight").textContent=kib(pack.resident_bytes)+" pinned + "+kib(pack.stream_arena)+" room cache in RAM. EP15 contains "+fmt(pack.bytes)+" bytes on storage. Selected native levels add "+kib(cost.selected-cost["256"])+" over the 256 limit and save "+kib(cost["512"]-cost.selected)+" compared with all 512 levels. Six T8 maps preserve coverage and save another "+kib(cost.selected-source.world_stored_bytes)+" including their palettes. Smaller mips remain available in the distance.";
 Object.entries(pack.by_type).sort((a,b)=>b[1]-a[1]).forEach(([name,bytes])=>
   tableRow("ledger",[name[0].toUpperCase()+name.slice(1).replaceAll("_"," "),fmt(bytes),(100*bytes/pack.bytes).toFixed(2)+"%"]));
 </script>

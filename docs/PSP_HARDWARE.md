@@ -1,8 +1,12 @@
 # PSP hardware and developer guide for Episode 1
 
-Research cut · 12 December 2026 · [Graphics overhaul and verification plan](GRAPHICS_OVERHAUL.md) · [Project overview](../README.md)
+Research cut · 12 December 2026 · [EP15 implementation and tests](IMPLEMENTATION.md) · [Graphics overhaul and verification plan](GRAPHICS_OVERHAUL.md) · [Project overview](../README.md)
+
+This guide records the design research. Examples describing the old renderer and costs use the EP04 baseline. The [implementation report](IMPLEMENTATION.md) tracks which alternatives shipped in the local prototype, what was measured in PPSSPP and which console tests are still outstanding.
 
 The target is a PSP-1000 running a native user-mode build at 480 × 272. The desired result is a stable game at roughly 30 presentations per second with the 3DS version's material cues, silhouettes, lighting changes and interaction feedback. The first design constraint is which surfaces need extra detail **at the same time**. The second is how often the CPU, Graphics Engine (GE), display, audio and storage compete for the same memory.
+
+Apply each proposed optimization through the [control and candidate workflow](DEVELOPMENT.md). Record the hardware assumption, change one variable, compare equivalent frames and report console timing separately from host submission counts and emulator vblanks.
 
 ## How to use the evidence
 

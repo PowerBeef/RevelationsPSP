@@ -76,14 +76,14 @@ def intervals(pts, changes, readings):
         start, previous = end, reading
 
 
-def analyze(root):
+def analyze(root, output=None):
     def seconds(name):
         return [float(t) for t in (root/name).read_text().splitlines() if t.strip()]
     pts = seconds("video_pts.txt")
     changes = seconds("changes.txt")
     readings = [parse(line) for line in (root/"readings.txt").read_text().splitlines()]
     rows = list(intervals(pts,changes,readings))
-    with (root/"timing.csv").open("w",newline="") as out:
+    with ((output or root)/"timing.csv").open("w",newline="") as out:
         writer = csv.writer(out)
         writer.writerow(COLUMNS)
         writer.writerows(rows)

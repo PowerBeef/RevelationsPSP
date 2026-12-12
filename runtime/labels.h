@@ -3,15 +3,15 @@
 // A single batch of solid rectangles, including a compact 3x5 diagnostic alphabet.
 typedef struct { unsigned color; short x, y, z, pad; } Point;
 static Point ui[12288] __attribute__((aligned(16)));
-static unsigned used;
+static unsigned used,ui_overflow;
 
 static void rect(int x, int y, int w, int h, unsigned color) {
-    if (used+2 > sizeof(ui)/sizeof(*ui)) return;
+    if (used+2 > sizeof(ui)/sizeof(*ui)) { ++ui_overflow; return; }
     ui[used++] = (Point){color, x, y, 0, 0};
     ui[used++] = (Point){color, x+w, y+h, 0, 0};
 }
 
-static void label(int x, int y, const char *s, unsigned color) {
+static inline void label(int x, int y, const char *s, unsigned color) {
     static const unsigned short glyph[] = {
         0x2bea,0x6bae,0x3923,0x6b6e,0x79a7,0x79a4,0x396b,0x5bed,0x7497,
         0x124a,0x5bad,0x4927,0x5fed,0x5ffd,0x2b6a,0x6ba4,0x2b7b,0x6bad,

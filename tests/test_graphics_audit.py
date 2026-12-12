@@ -131,6 +131,13 @@ class Review(unittest.TestCase):
             event = dict(event="lock",visual={"mae":0},Azahar=dict(sha256=audit.digest(b"control")),
                          PSP=dict(sha256=audit.digest(raw),gameplay={"hp":100}))
             (parity/"report.json").write_text(json.dumps({"events":[event]}))
+            (parity/"index.html").write_text("previous capture")
+            self.assertEqual(graphics_review.paired_views(out,None),([],[]))
+            with contextlib.redirect_stdout(io.StringIO()):
+                graphics_review.generate(out,None,dict(source=dict(previews={})))
+            html=(out/"index.html").read_text()
+            self.assertNotIn("<img ",html)
+            self.assertFalse(json.loads(html.split('id="evidence">')[1].split("</script>")[0])["parity"])
             with patch("graphics_review.shutil.which",return_value=None):
                 events, stale = graphics_review.paired_views(out,psp)
                 self.assertEqual((events[0]["event"],events[0]["native"],stale),("lock",None,[]))

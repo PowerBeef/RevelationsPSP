@@ -1,4 +1,4 @@
-"""Inventory the EP04 graphics workload. Offline only, no rendering or hardware timing."""
+"""Inventory the EP15 graphics workload. Offline only, no rendering or hardware timing."""
 import argparse
 from collections import Counter, defaultdict
 import csv
@@ -13,10 +13,19 @@ from struct import pack, unpack_from as read
 import subprocess
 
 import card
-from cook import etc_block
+from cook import decode
 import episode
 import graphics_review
 import motion
+import pages
+import lettering
+import props as portals
+import surfaces
+import illumination
+import zones
+import palette as indexed_maps
+
+TOOLS = Path("build/graphics-audit")
 
 
 def digest(data):
@@ -53,25 +62,64 @@ def palette_trial(influences, strip):
 def pack_ledger(data):
     """Deduplicate shared vertices and textures by offset, account for all alignment gaps."""
     magic, *scenes, audio, samples, size, cues = read("<4s14I", data)
-    if magic != b"EP04" or size != len(data):
-        raise ValueError("expected a complete Episode 1 EP04 pack")
+    if magic != b"EP15" or size != len(data):
+        raise ValueError("expected a complete Episode 1 EP15 pack")
     spans = {}
 
     def add(offset, n, group):
         if not n:
             return
         if offset % 16 or offset < 0 or n < 0 or offset + n > size:
-            raise ValueError(f"bad EP04 extent for {group}")
+            raise ValueError(f"bad EP15 extent for {group}")
         if spans.setdefault(offset, (n, group)) != (n, group):
             raise ValueError("inconsistent shared extent")
 
-    add(0, 64, "directories")
+    resident=pages.validate(data)
+    _,arena,count,table=read("<4I",data,64)
+    add(0, pages.HEADER, "directories")
+    add(read("<I",data,80)[0],lettering.SIZE,"interface")
+    lock,=read("<I",data,84)
+    if read("<4I",data,lock)!=(41,13,1122,1):
+        raise ValueError("invalid deck lock motion")
+    add(lock,16+41*13*48+1122*4,"prop_animation")
+    add(table, count*24, "directories")
+    props,=read("<I",data,60)
+    add(props,7*32,"directories")
+    prop_maps=[set() for _ in range(7)]
+    fan,=read("<I",data,88)
+    add(fan,108,"prop_animation")
+    if read("<4I",data,fan)!=(3,240,1,0):
+        raise ValueError("unexpected hold animation")
+    vo,io,tex,nv,ni,w,h,levels=read("<8I",data,fan+64)
+    add(vo,nv*24,"prop_vertices")
+    add(io,ni*2,"prop_indices")
+    map_size=sum(2*(w>>j)*(h>>j) for j in range(levels+1))
+    add(tex,map_size,"prop_maps")
+    prop_maps[1].add(tex)
+    if (max(read(f"<{ni}H",data,io))>=nv or (w,h,levels)!=(128,128,2)):
+        raise ValueError("invalid hold fan mesh or mips")
+    fan_hashes=[digest(data[p:p+n]) for p,n in ((fan,64),(vo,nv*24),(io,ni*2),(tex,map_size))]
+    environment_hashes=[]
+    for i in range(7):
+        _,portal,offset,count=read("<4I",data,props+i*32)
+        if portal!=i or not 0<count<=8:
+            raise ValueError("bad portal directory")
+        add(offset,count*44,"directories")
+        for k in range(count):
+            vo,io,tex,nv,ni,w,h,levels=read("<8I",data,offset+44*k)
+            add(vo,nv*24,"prop_vertices")
+            add(io,ni*2,"prop_indices")
+            add(tex,sum(2*(w>>j)*(h>>j) for j in range(levels+1)),"prop_maps")
+            for room in ((0,) if i==6 else (i,i+1)):
+                prop_maps[room].add(tex)
+            if max(read(f"<{ni}H",data,io))>=nv:
+                raise ValueError("prop references missing vertex")
     add(audio, 2*samples, "audio")
     add(cues, 12*len(episode.CUES), "audio")
     for i in range(len(episode.CUES)):
         p, count, _ = read("<3I", data, cues+i*12)
         add(p, 2*count, "audio")
-    result, map_sets = [], []
+    result, map_sets, hot = [], [], {}
     for j, p in enumerate(scenes):
         count, floor, nf, walls, nw, bins, _, rig = read("<8I", data, p)
         add(p, 32+44*count, "directories")
@@ -79,32 +127,104 @@ def pack_ledger(data):
         add(walls, 24*nw, "collision")
         if bins:
             add(bins, 2*read("<H", data, bins+512)[0], "collision")
+        if j<7:
+            lights=rig
+            count_lights,env=read("<2I",data,lights)
+            add(env,160,"lighting")
+            environment_hashes.append(digest(data[env:env+160]))
+            if not 1<=count_lights<=12:
+                raise ValueError("bad light bank")
+            add(lights,16+64*count_lights,"lighting")
+            for k in range(count_lights):
+                curve,n=read("<2I",data,lights+16+64*k+56)
+                if n:
+                    add(curve,n*16,"lighting")
+            rig=0
         if rig:
-            add(rig, 20+12*len(motion.MOTIONS), "directories")
+            add(rig, 20+16*len(motion.MOTIONS), "directories")
             bones, = read("<I", data, rig)
-            for i in range(len(motion.MOTIONS)):
-                frames, palette, path = read("<3I", data, rig+20+12*i)
+            for i,symbol in enumerate(motion.MOTIONS):
+                frames, palette, path, cycle = read("<3If", data, rig+20+16*i)
+                if not (.5<cycle<5 if frames and symbol in motion.GAITS else cycle==0):
+                    raise ValueError(f"bad travel distance for {symbol}")
                 add(palette, frames*bones*48, "joint_matrices")
                 if path:
                     add(path, frames*8, "root_paths")
         textures, vertices, palettes = set(), set(), []
         indices = 0
+        ranges = {}
+        decals=False
         for i in range(count):
-            vo, io, tex, nv, ni, w, h, flags = read("<8I", data, p+32+44*i)
+            vo,io,tex,nv,ni,w,h,flags,first,total,bounds=read("<11I",data,p+32+44*i)
             add(vo, nv*(32 if rig else 24), "bind_vertices" if rig else "world_vertices")
-            add(io, ni*2, "actor_indices" if rig else "world_indices")
+            if not rig:
+                add(bounds,24,"cell_bounds")
+                if first!=ranges.get(io,0) or not ni or ni%3 or first+ni>total or ni>65535:
+                    raise ValueError("bad cell range")
+                ranges[io]=first+ni
+                ids=read(f"<{ni}H",data,io+first*2)
+                if max(ids)>=nv:
+                    raise ValueError("cell references missing vertex")
+                xyz=list(zip(*(read("<3f",data,vo+24*k+12) for k in ids)))
+                if read("<6f",data,bounds)!=(*map(min,xyz),*map(max,xyz)):
+                    raise ValueError("cell bounds mismatch")
+            add(io, (ni if rig else total)*2, "actor_indices" if rig else "world_indices")
             if rig:
-                weights = [read("<fHH",data,vo+32*v+24) for v in range(nv)]
-                if any(a>=bones or b>=bones or not 0<=w<=1 for w,a,b in weights):
-                    raise ValueError("invalid actor palette")
-                influences = [{a,b} if w else {a} for w,a,b in weights]
+                add(first,nv*2,"position_maps")
+                reuse=read(f"<{nv}H",data,first)
+                if any(ref>v or data[vo+32*v+12:vo+32*v+32]!=data[vo+32*ref+12:vo+32*ref+32]
+                       for v,ref in enumerate(reuse)):
+                    raise ValueError("position alias crosses a joint or weight")
+                shaded=0
+                for k,ref in enumerate(reuse):
+                    q=vo+32*k
+                    link=data[q+11]
+                    if not link:
+                        continue
+                    prior=ref if link==255 else k-link
+                    r=vo+32*prior
+                    if (not 0<=prior<k or data[q+8:q+11]!=data[r+8:r+11] or
+                            data[q+12:q+16]!=data[r+12:r+16] or data[q+28:q+32]!=data[r+28:r+32]):
+                        raise ValueError("light alias crosses a normal or bone assignment")
+                    shaded+=1
+                influences=[motion.joints_at(data,vo+32*v,bones) for v in range(nv)]
                 trial = palette_trial(influences,read(f"<{ni}H",data,io))
-                palettes.append(dict(batch=i,variant=flags>>9,vertices=nv,**trial))
+                if total and any(boneset!={total-1} for boneset in influences):
+                    raise ValueError("nonrigid GE assignment")
+                palettes.append(dict(batch=i,variant=flags>>9,vertices=nv,**trial,
+                                     positions=len(set(reuse)),shade_reuse=shaded,
+                                     rigid_joint=total-1 if total else None,
+                                     influences=[sum(len(x)==n for x in influences) for n in (1,2,3,4)]))
             n = sum(2*(w >> m)*(h >> m) for m in range(1+(flags & 255)))
+            if flags&surfaces.INDEXED:
+                if j>=7 or flags&~(255|surfaces.DECAL|surfaces.INDEXED) or w>>(flags&255)<16:
+                    raise ValueError("invalid T8 storage")
+                n=1024+n//2
+            elif flags&surfaces.DECAL:
+                raise ValueError("decal without coverage")
+            if decals and not flags&surfaces.DECAL:
+                raise ValueError("fragmented decal pass")
+            decals=bool(flags&surfaces.DECAL)
+            if flags&surfaces.WET:
+                if j!=9 or w>>(flags&255)<32 or flags&256:
+                    raise ValueError("invalid actor highlight map")
+                n+=n//4
+            elif j==9:
+                raise ValueError("missing actor highlight map")
+            if flags&surfaces.SUIT_MAP:
+                if j!=7 or (w,h,flags&511)!=(512,512,2):
+                    raise ValueError("invalid suit material")
+                n+=n//16
+            elif flags&surfaces.SUIT_GLOSS:
+                raise ValueError("missing suit response")
             add(tex, n, "actor_maps" if rig else "world_maps")
+            if j==7 and tex not in hot and len(hot)<16 and tex+n<=resident and sum(hot.values())+n<=896*1024:
+                hot[tex]=n
             vertices.add(vo)
             textures.add(tex)
             indices += ni
+        if any(end*2!=spans[io][0] for io,end in ranges.items()):
+            raise ValueError("incomplete cell runs")
         map_sets.append(textures)
         result.append(dict(name="+".join(episode.ROOMS[j]) if j<7 else motion.ACTORS[j-7],
                            batches=count, floors=nf, walls=nw, indices=indices, maps=len(textures),
@@ -116,42 +236,42 @@ def pack_ledger(data):
     end = 0
     for p, (n, label) in sorted(spans.items()):
         gap = p-end
-        if not 0 <= gap <= 15:
+        if not 0 <= gap <= (63 if p>=resident else 15):
             raise ValueError(f"unaccounted data or overlap at {p}")
         ledger["padding"] += gap
         ledger[label] += n
         end = p+n
+    if 0 <= size-end <= 63:
+        ledger["padding"]+=size-end
+        end=size
     if end != size or sum(ledger.values()) != size:
         raise ValueError("incomplete ledger")
     pair_costs = []
     for i in range(6):
         maps = map_sets[i] | map_sets[i+1]
+        assets=prop_maps[i] | prop_maps[i+1]
+        pair_mask=3<<i
+        # Use the actual table even when two distant rooms share one page.
+        live=[read("<6I",data,table+24*k) for k in range(read("<I",data,72)[0])]
+        live_bytes=sum(size for pos,size,slot,crc,mask,kind in live if mask&pair_mask)
+        if live_bytes>arena:
+            raise ValueError("adjacent pair exceeds the room arena")
         pair_costs.append(dict(rooms=[i,i+1],map_bytes=sum(spans[t][0] for t in maps),
+                               prop_map_bytes=sum(spans[t][0] for t in assets),
+                               streamed_bytes=live_bytes,
                                geometry_bytes=sum(s["vertex_bytes"]+2*s["indices"]
                                                   for s in result[i:i+2])))
     hashes = sorted(digest(data[p:p+n]) for p,(n,kind) in spans.items() if kind=="world_maps")
     return dict(sha256=digest(data), bytes=size, by_type=ledger, scenes=result, world_map_hashes=hashes,
-                adjacent_worlds=pair_costs)
+                environment_hashes=environment_hashes,fan_hashes=fan_hashes,
+                adjacent_worlds=pair_costs, resident_bytes=resident, stream_arena=arena,
+                actor_hot_bytes=sum(hot.values()), actor_hot_maps=len(hot))
 
 
 def named_bindings(mrl):
     """Only count explicit named texture paths in commands used by a MOD group."""
-    magic, version, count, n, _, names, records = read("<4s6I", mrl)
-    if (magic, version) != (b"MRL\0", 32):
-        raise ValueError("unsupported MRL")
-    paths = [b""]+[mrl[p+12:p+76].split(b"\0")[0].replace(b"\\", b"/")
-                    for p in range(names, names+76*n, 76)]
-    bindings = {}
-    for p in range(records, records+60*count, 60):
-        key, = read("<I", mrl, p+4)
-        start, = read("<I", mrl, p+52)
-        bindings[key] = []
-        for cmd in range(start, start+12*mrl[p+24], 12):
-            if mrl[cmd] & 15 == 3:
-                path = paths[read("<I", mrl, cmd+4)[0]]
-                if path.startswith((b"model/", b"effect/")):
-                    bindings[key].append(path.decode())
-    return bindings
+    return {key:[s["path"] for s in record["slots"] if s["path"]]
+            for key,record in surfaces.records(mrl).items()}
 
 
 def base_info(tex):
@@ -185,7 +305,7 @@ def clut_trial(levels):
         indices = bytes(lut[word] for word in words)
         if any(palette[i]!=word for i,word in zip(indices,words,strict=True)):
             raise ValueError("palette round trip failed")
-    return dict(ep04_sha256=digest(pixels),unique_565=len(counts),exact=exact,
+    return dict(psp_sha256=digest(pixels),unique_565=len(counts),exact=exact,
                 top256_texels=sum(n for word,n in counts.most_common(256)),texels=len(words),
                 index_and_palette_bytes=cost,delta_bytes=len(pixels)-cost)
 
@@ -196,16 +316,7 @@ def etc_rgb(tex):
     w, h = info["width"], info["height"]
     if info["fmt"]!=11 or w%8 or h%8:
         raise ValueError("expected ETC1 texture")
-    p = 16+4*info["levels"]+read("<I",tex,16)[0]
-    pixels = bytearray(w*h*3)
-    for y in range(0,h,8):
-        for x in range(0,w,8):
-            for q in range(4):
-                for i, rgb in enumerate(etc_block(read("<Q",tex,p)[0])):
-                    off = 3*((y+4*(q//2)+i//4)*w+x+4*(q%2)+i%4)
-                    pixels[off:off+3] = bytes(rgb)
-                p += 8
-    return w,h,pixels
+    return decode(tex)[:3]
 
 
 def collect_edges(edges,mod,vertices,indices):
@@ -261,15 +372,14 @@ def seam_trial(edges,tex,pooled):
     return dict(width=w,height=h,seams=seam_summary(errors))
 
 
-def stage_report(entries, names, textures, pooled):
-    assets = {(Path(e.name).name, d[:3]):d for e, _, d in entries}
+def stage_report(stage, names, textures, pooled):
     groups, layouts, roles = 0, Counter(), Counter()
     light_uv, wrap, source_vertices, triangles = [], 0, 0, 0
     base, large, alpha = set(), set(), set()
     edges = defaultdict(lambda:defaultdict(set))
     for name in names:
-        mod = assets[name, b"MOD"]
-        bindings = named_bindings(assets[name, b"MRL"])
+        mod = stage.model(name)
+        bindings = named_bindings(stage.get(surfaces.ROOT+"scr01/"+name,"MRL"))
         records, = read("<I", mod, 52)
         for i, (key, verts, idx) in enumerate(episode.groups(mod)):
             groups += 1
@@ -280,13 +390,21 @@ def stage_report(entries, names, textures, pooled):
                 role = "RTT" if path.startswith("effect/") else path.rsplit("_", 1)[-1]
                 roles[role] += 1
                 if role == "BM":
-                    tex = assets[Path(path).name, b"TEX"]
+                    tex = stage.get(path,"TEX")
                     if path not in textures:
                         info = base_info(tex)
-                        skip = max(0,max(info["width"],info["height"]).bit_length()-9)
-                        levels = [episode.texture(tex,m,256,False)
-                                  for m in range(min(3,info["levels"]-skip))]
+                        limit=episode.world_limit(path)
+                        skip = max(0,max(info["width"],info["height"]).bit_length()-limit.bit_length())
+                        count=episode.world_mips(info["width"]>>skip,info["height"]>>skip)
+                        levels = [episode.texture(tex,m,limit,False)
+                                  for m in range(min(count,info["levels"]-skip))]
+                        info.update(limit=limit,retained=len(levels))
                         info["clut8"] = clut_trial(levels)
+                        if path in surfaces.COVERAGE:
+                            _,_,stored,info["coverage"]=indexed_maps.indexed(tex,len(levels),limit)
+                            info["packed_sha256"]=digest(stored)
+                        else:
+                            info["packed_sha256"]=info["clut8"]["psp_sha256"]
                         textures[path] = info
                     elif textures[path]["sha256"]!=digest(tex):
                         raise ValueError(f"conflicting stage textures for {path}")
@@ -301,14 +419,15 @@ def stage_report(entries, names, textures, pooled):
                     layouts[f"{sig:08x}"] += 1
                     light_uv.extend(x for p in verts for x in read("<2H", mod, p+24))
                     collect_edges(edges[path],mod,verts,idx)
-    lightmaps = {path:seam_trial(pairs,assets[Path(path).name,b"TEX"],pooled)
+    lightmaps = {path:seam_trial(pairs,stage.get(path,"TEX"),pooled)
                  for path,pairs in edges.items()}
     return dict(groups=groups, named_textures=roles, distinct_base=len(base),
                 large_base=len(large), base_with_a4=len(alpha), vertices=source_vertices,
                 outside_unit_uv=wrap, strip_triangles=triangles, lm_layouts=layouts,
                 lm_candidate_pairs=len(light_uv)//2, lightmaps=lightmaps,
                 lm_word_range=[min(light_uv),max(light_uv)] if light_uv else None,
-                other_models=sorted(k for k,t in assets if t==b"MOD" and k not in names))
+                other_models=sorted(path for path,kind in stage.data if kind=="MOD" and
+                                    path not in {surfaces.ROOT+"scr01/"+n for n in names}))
 
 
 def object_report(fp, files, scene, kind, name, arg):
@@ -416,18 +535,21 @@ def edge_sweep(fp, stage, out):
         raise ValueError("no lower passage cameras in the replay")
     cameras = b"".join(pack("=15f", *map(float, r[2:])) for r in views)
     mod, = (d for e,_,d in card.members(stage,fp)
-            if Path(e.name).name=="Rouka2" and d[:4]==b"MOD\0")
-    groups = [(episode.static_vertices(mod,vs),idx) for _,vs,idx in episode.groups(mod)]
+            if e.name==surfaces.ROOT+"scr01/Rouka2" and d[:4]==b"MOD\0")
+    groups = [(episode.static_vertices(mod,vs),idx,key) for key,vs,idx in episode.groups(mod)]
     results = []
-    for edge in (1.38,1.6,2,2.5,3,4,6,None):
-        cooked = [episode.subdivide(v,idx,edge or 1e6) for v,idx in groups]
+    for edge in (1.38,1.38,1.6,2,2.5,3,4,6,None):
+        cooked = [episode.subdivide(v,idx,edge or 1e6) if results else episode.lower_passage_mesh(v,idx,key) for v,idx,key in groups]
         geometry = b"".join(data[24*j+12:24*j+24] for data,idx in cooked for j in idx)
         n = len(geometry)//36
         payload = pack("=II",len(views),n)+cameras+geometry
-        hits, count, area, peak, candidates = subprocess.check_output([out/"guard"],input=payload).split()
-        results.append(dict(edge_m=edge, triangles=n,
+        hits, count, area, peak, candidates, repaired = subprocess.check_output(
+            [TOOLS/"guard","--verify"],input=payload).split()
+        if count!=repaired:
+            raise ValueError("projection guard left a visible hole")
+        results.append(dict(edge_m=edge, distant_shaft=not results, triangles=n,
                             vertex_index_bytes=sum(len(v)+2*len(idx) for v,idx in cooked),
-                            risk_frames=int(hits), triangle_frames=int(count),
+                            risk_frames=int(hits), triangle_frames=int(count), repaired=int(repaired),
                             peak_guard_candidates=int(candidates),
                             largest_area_px2=float(area),
                             peak_frame=int(views[int(peak)][0]) if int(hits) else None))
@@ -442,29 +564,56 @@ def source_report(fp, out):
     rooms, textures, pooled = [], {}, defaultdict(list)
     for i, names in enumerate(episode.ROOMS,1):
         stage = files[f"archive/model/stage/s1/s100/s100_{i}_scroll.arc"]
-        info = stage_report(card.members(stage, fp), names, textures, pooled)
+        scroll=surfaces.Stage(i,stage.name,card.members(stage,fp))
+        scroll.schedule(names)
+        info=stage_report(scroll,names,textures,pooled)
+        info["schedule"]=scroll.info["schedule"]
+        if i==2:
+            captured=[]
+            def sample(payload,kind):
+                captured.append(digest(payload))
+                return 0
+            blades=episode.fan_bank(scroll,lambda b:b,sample)
+            info["fans"]=scroll.info["fans"]
+            info["fans"]["hashes"]=[digest(blades[:64]),*captured]
         if i==5:
             sweep = edge_sweep(fp, stage, out)
         game = files[f"archive/game/stage/s100/s100_{i}_game.arc"]
-        info["sidecars"] = [Path(e.name).name for e,_,d in card.members(game,fp)]
+        light,_=illumination.load(fp,game,i)
+        info["sidecars"]=list(light["files"])
+        info["settings"]=light["environment"]
+        info["environment_hash"]=digest(zones.pack_environment(light["environment"]))
         rooms.append(info)
     archive = files["archive/game/scene/ep01_1_s100.arc"]
-    scene = {Path(e.name).name:d for e,_,d in card.members(archive,fp)}
+    scene={}
+    for entry,_,payload in card.members(archive,fp):
+        if entry.name in {portals.ROOT+tail for tail in ("om01","om02","set_00_event")}:
+            key=Path(entry.name).name
+            if key in scene:
+                raise ValueError(f"ambiguous placement resource {entry.name}")
+            scene[key]=payload
     ids = [("uShipDoor01","om1000","om02"),("uOMChainLock","om1600","om01"),
            ("uOMValveHandle","om1614","om02")]
     props = {n:object_report(fp,files,scene,k,n,a) for k,n,a in ids}
     maps = {k:digest(f.read(fp)) for k,f in files.items() if k.endswith("/om1600_BM.tex")}
-    # Keep a maximum of three levels per texture for both variants. The first
-    # must reconcile to EP04 before quoting any full-resolution projection.
+    # Retain the same smallest mip in the native and 256-limit comparison.
     def cost(tex, limit):
         skip = max(0,max(tex["width"],tex["height"]).bit_length()-limit.bit_length())
+        count=episode.world_mips(tex["width"]>>skip,tex["height"]>>skip)
         return sum(2*(tex["width"]>>i)*(tex["height"]>>i)
-                   for i in range(skip,min(skip+3,tex["levels"])))
+                   for i in range(skip,min(skip+count,tex["levels"])))
     world_costs = {str(size):sum(cost(t,size) for t in textures.values()) for size in (256,512)}
+    world_costs["selected"]=sum(cost(t,t["limit"]) for t in textures.values())
+    stored=sum(t["coverage"]["bytes"] if "coverage" in t else cost(t,t["limit"])
+               for t in textures.values())
+    if {k for k,t in textures.items() if "coverage" in t}!=set(surfaces.COVERAGE):
+        raise ValueError("coverage texture census changed")
+    if {k for k,t in textures.items() if t["limit"]==512}!=episode.DETAILED_MAPS:
+        raise ValueError("native world texture selection changed")
     return dict(sha256=card.SHA256, rooms=rooms, door_candidates=props, chain_maps=maps,
                 portals=portal_report(fp,files,scene,out), previews=prop_previews(fp,files,out),
                 lightmap_seams=seam_summary(pooled),
-                edge_sweep=sweep, world_base=textures, world_16bit_bytes=world_costs)
+                edge_sweep=sweep, world_base=textures, world_16bit_bytes=world_costs, world_stored_bytes=stored)
 
 
 def summarize(rows):
@@ -510,22 +659,21 @@ def trace_report(path, reference):
     return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", type=Path)
-    parser.add_argument("--reference", type=Path, default=Path("build/memstick"))
-    args = parser.parse_args()
-    out = Path("build/graphics-audit")
+def audit(image, reference, out=TOOLS):
+    out.mkdir(parents=True,exist_ok=True)
     ledger = pack_ledger(Path("build/Episode1/episode.bin").read_bytes())
     with (out/"trace.csv").open("wb") as trace:
-        subprocess.run([out/"probe"],stdout=trace,check=True)
-    probe = trace_report(out/"trace.csv",args.reference)
-    with args.image.open("rb") as fp:
+        subprocess.run([TOOLS/"probe",out/"gates.csv",out/"views.csv"],stdout=trace,check=True)
+    probe = trace_report(out/"trace.csv",reference)
+    with image.open("rb") as fp:
         src = source_report(fp, out)
-    hashes = sorted(t["clut8"]["ep04_sha256"] for t in src["world_base"].values())
-    if (src["world_16bit_bytes"]["256"] != ledger["by_type"]["world_maps"] or
+    hashes = sorted(t["packed_sha256"] for t in src["world_base"].values())
+    if (src["world_stored_bytes"] != ledger["by_type"]["world_maps"] or
             hashes!=ledger["world_map_hashes"]):
-        raise ValueError("material census and EP04 world texture data differ")
+        raise ValueError("material census and EP15 world texture data differ")
+    if (ledger["fan_hashes"]!=src["rooms"][1]["fans"]["hashes"] or
+            ledger["environment_hashes"]!=[s["environment_hash"] for s in src["rooms"]]):
+        raise ValueError("room lighting or fan data differs from source")
     first = src["edge_sweep"]["results"][0]
     room = ledger["scenes"][4]
     if (3*first["triangles"]!=room["indices"] or
@@ -538,8 +686,13 @@ def main():
     path.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
     print(path, result["pack"]["bytes"], "bytes", result["probe"]["all"]["frames"], "frames")
     print("Full replay cross-check", result["probe"].get("ppsspp_crosscheck","unavailable"))
-    graphics_review.generate(out,args.reference,result)
+    graphics_review.generate(out,reference,result)
+    return result
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("--reference",type=Path,help="Explicit matching capture stick. Omit for a host-only audit.")
+    args = parser.parse_args()
+    audit(args.image,args.reference)

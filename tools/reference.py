@@ -9,8 +9,11 @@ import subprocess
 from inputs import decode
 from encounter import measure, sound_matches
 
+CTM_SHA256 = "ab6641b1a5beb2d1cb3557d42f77ba17d90cf78c81da8292a15983e17f8b4d3a"
+VIDEO_SHA256 = "0c59d2e55cc6d62adb32a62bf28a0e4c83793d5d5ae91250d1764f2353e4fb5a"
 
-def bursts(root, movie, timing):
+
+def bursts(root, movie, timing, output=None):
     # Pad ranges bracketed by manual captures. The inputs alternate Y and X.
     windows = [(259926,261086,223,224), (261717,266860,225,227)]
     edges = {key:[] for key in ("Y","X")}
@@ -25,7 +28,7 @@ def bursts(root, movie, timing):
         held = current
     anchors = {int(n):float(t) for n,t,_ in (
         line.split(maxsplit=2) for line in (root/"native.txt").read_text().splitlines())}
-    with (root/"qte.csv").open("w",newline="") as f:
+    with ((output or root)/"qte.csv").open("w",newline="") as f:
         w=csv.writer(f)
         w.writerow(("first_poll","last_poll","approx_start_s","approx_end_s","y_edges",
                     "x_edges","approx_y_per_s","min_speed_pct","max_speed_pct","min_game_fps","max_game_fps"))
@@ -44,15 +47,14 @@ def bursts(root, movie, timing):
     return edges,samples
 
 
-def extract(root, out, marks, audio=False):
+def extract(root, out, marks, audio=False, clocks=None):
     movie = (root/"episode1.ctm").read_bytes()
-    if hashlib.sha256(movie).hexdigest() != (
-            "ab6641b1a5beb2d1cb3557d42f77ba17d90cf78c81da8292a15983e17f8b4d3a"):
+    if hashlib.sha256(movie).hexdigest() != CTM_SHA256:
         raise ValueError("these annotations only apply to the reviewed input movie")
     out.mkdir(parents=True,exist_ok=True)
-    with (root/"timing.csv").open() as f:
+    with ((clocks or root)/"timing.csv").open() as f:
         timing = list(csv.DictReader(f))
-    polls,samples=bursts(root,movie,timing)
+    polls,samples=bursts(root,movie,timing,clocks)
     with marks.open() as f:
         rows = list(csv.DictReader(f))
     report=measure(root,out,timing,rows,polls,samples)

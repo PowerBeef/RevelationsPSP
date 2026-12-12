@@ -4,7 +4,10 @@
 #include <stdlib.h>
 #include <assert.h>
 #include "geometry.h"
+#include "navigation.h"
 #include "encounter.h"
+#include "timing.h"
+#include "stream.h"
 
 static const char *const slots[2]={"build/test-episode-a.bin","build/test-episode-b.bin"};
 
@@ -43,9 +46,13 @@ int main(void) {
     size=ftell(fp);
     rewind(fp);
     Pack *p=malloc(size);
-    assert(p && fread(p,1,size,fp)==(size_t)size && p->size==size && !memcmp(p->magic,"EP04",4));
+    assert(p && fread(p,1,size,fp)==(size_t)size && p->size==size && !memcmp(p->magic,"EP15",4));
     fclose(fp);
+    check_stream(p);
     check_walls(p);
+    check_orbits(p);
+    check_walkable(p);
+    check_footing(p);
     check_combat_audio(p);
     unsigned total=0;
     const unsigned models[]={p->actor,p->partner,p->enemy};
@@ -58,25 +65,99 @@ int main(void) {
             // the bottom of the atlas, opposite the old incorrect mapping.
             const Batch *body=actor->batch;
             const float *uv=(const float *)(bytes(p)+body->vertices);
-            assert(actor->count==15 && body->w==512 && body->h==512);
+            assert(actor->count==22 && body->w==512 && body->h==512);
+            for (int i=0;i<3;i++) assert(actor->batch[i].max_level&FAR_BODY);
+            for (int i=13;i<20;i++) {
+                assert(actor->batch[i].max_level&NEAR_BODY);
+                assert(actor->batch[i].tex==body->tex);
+            }
             assert(fabsf(uv[1]-.9563f)<.0001f);
             assert(!(body->max_level&256) && !(actor->batch[5].max_level&256));
             for (int i=6;i<=9;i++) assert(actor->batch[i].max_level&256);
             assert(actor->batch[5].tex!=actor->batch[6].tex);
         }
         unsigned worst=0;
-        for (unsigned variant=HAND_FREE;variant<=HAND_CLOSE;variant*=2) {
-            unsigned used=0;
+        for (unsigned trial=0;trial<6;trial++) {
+            unsigned variant=(HAND_FREE<<(trial%3))|(trial<3?FAR_BODY:NEAR_BODY);
+            unsigned used=0,bodies=0;
             for (unsigned i=0;i<actor->count;i++) {
                 const Batch *b=actor->batch+i;
-                if (active_batch(b,variant)) used+=(b->nv+1)&~1u;
+                if (active_batch(b,variant)) {
+                    used+=(b->nv+1)&~1u;
+                    if (b->max_level&(FAR_BODY|NEAR_BODY)) ++bodies;
+                }
             }
+            used=(used+7)&~7u;
+            assert(used==actor_slots(actor,variant));
+            assert(bodies==(a==0?(trial<3?3u:7u):0));
             if (used>worst) worst=used;
         }
+        if (a==2) assert(worst<=MAX_SHEEN);
         total+=worst;
     }
     assert(total<=MAX_SKIN);
     Game g;
+    const Prop *props=(const Prop *)(bytes(p)+p->props);
+    for (unsigned k=0;k<6;k++) {
+        const Prop *leaf=props+k;
+        assert(leaf->portal==k && leaf->count==1);
+        float x=leaf->x+.65f*cosf(leaf->yaw),z=leaf->z-.65f*sinf(leaf->yaw);
+        assert(squared(x-(doors[k*2].x+doors[k*2+1].x)*.5f,
+                       z-(doors[k*2].z+doors[k*2+1].z)*.5f)<.15f*.15f);
+    }
+    assert(props[0].object==0x1000 && props[6].object==0x1600 && props[6].count==2);
+    const Batch *chain=(const Batch *)(bytes(p)+props[6].offset);
+    assert(chain->nv+chain[1].nv==1122 && chain->tex==chain[1].tex);
+    check_chain(p,chain);
+    assert(place(&g,p,doors[1].landing));
+    advance(&g,p,(Command){.fire=true});
+    assert(!g.unlocked && g.ammo==10);
+    g.pos.yaw=0;
+    g.ammo=1;
+    advance(&g,p,(Command){.focus=true});
+    assert(g.lock_focus && !g.unlocked);
+    Game turned=g;
+    advance(&turned,p,(Command){.focus=true,.reverse=true});
+    assert(!turned.lock_focus && near_door(turned.pos)<0);
+    advance(&turned,p,(Command){.focus=true,.reverse=true});
+    assert(turned.lock_focus && near_door(turned.pos)==0);
+    Game sight=g;
+    const Rig *lead=rig_at(p,p->actor);
+    assert(animate(&sight,lead,0).id==MOTION_BRACE);
+    advance(&sight,p,(Command){.focus=true,.fire=true});
+    assert(sight.fired && sight.unlocked && sight.lock_focus && !sight.ammo);
+    assert(animate(&sight,lead,0).id==MOTION_FIRE);
+    Camera close=camera(&sight,p,1.45f,0);
+    assert(close.first_person && close.distance>1 && camera_clear(&sight,p,close.eye.x,close.eye.y,close.eye.z));
+    advance(&sight,p,(Command){.map=true});
+    for (int i=0;i<20;i++) advance(&sight,p,(Command){.fire=true});
+    advance(&sight,p,(Command){.map=true});
+    assert(sight.release==LOCK_FRAMES);
+    for (unsigned i=1;i<=LOCK_FRAMES;i++) {
+        advance(&sight,p,(Command){.fire=true,.focus=true});
+        assert(!sight.fired && !sight.ammo && !sight.door && sight.release==LOCK_FRAMES-i);
+        assert(sight.lock_focus==(i<LOCK_FRAMES));
+        assert(animate(&sight,lead,0).id==(i<SHOT_TICKS?MOTION_FIRE:i<LOCK_FRAMES?MOTION_BRACE:MOTION_IDLE));
+    }
+    advance(&sight,p,(Command){.focus=true,.use=true});
+    assert(sight.door && !sight.lock_focus);
+    advance(&g,p,(Command){.fire=true,.use=true});
+    assert(g.release==LOCK_FRAMES && !g.ammo && g.fired && !g.door && !g.lock_focus);
+    advance(&g,p,(Command){.fire=true});
+    assert(!g.fired && !g.ammo && g.release==LOCK_FRAMES-1);
+    advance(&g,p,(Command){.use=true});
+    assert(g.door && g.fade==24);
+    // A quick shot followed by opening the hatch advances recoil even
+    // while traversal freezes the movement clock.
+    ActorPose recoil={0};
+    unsigned stopped=g.tick;
+    while (g.release>LOCK_FRAMES-SHOT_TICKS) {
+        evaluate_pose(&recoil,&g,p,0);
+        Matrix expected[MAX_BONES];
+        palette(p,lead,animate(&g,lead,0),expected);
+        assert(g.tick==stopped && !memcmp(expected,recoil.current,lead->bones*sizeof(Matrix)));
+        advance(&g,p,(Command){0});
+    }
     assert(place(&g,p,start) && g.y< -1.9f);
     advance(&g,p,(Command){.map=true});
     advance(&g,p,(Command){.forward=1});
@@ -128,6 +209,7 @@ int main(void) {
     assert(restore(&g,p,&checkpoint) && g.stage==PURSUE && g.ammo==9 && g.reserve==15);
     check_escapes(p,g);
     check_timing(p,g);
+    check_fixed_combat(p,g);
     check_partner(p,g);
     g=fight;
     check_replay(p,&g);
