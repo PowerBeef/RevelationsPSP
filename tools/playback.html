@@ -1,0 +1,67 @@
+<style>
+#review {padding:1.15rem;background:#10202c;border-radius:8px;margin-top:1.4rem}
+#review video{display:block;width:100%;max-height:62vh;background:#080f15}
+#review canvas{width:100%;height:23px;margin:12px 0 0;cursor:pointer}
+#review output{font-size:1.05rem;font-variant-numeric:tabular-nums;display:block;margin:.75rem 0}
+#review button{font:inherit;padding:.3em .8em;color:white;background:#203b4d;border:1px solid #456879;border-radius:4px;cursor:pointer;margin:.25em .4em .25em 0}
+#review button:hover{background:#315269}
+</style>
+<article id="review">
+<video controls playsinline preload="metadata" src="VIDEO_PATH"></video>
+<canvas width="2400" height="40" aria-label="Timing quality across the recording"></canvas>
+<output>Seek in the recording to inspect the Azahar counters.</output>
+<p><span style="color:#60d1c1">Teal · suitable for review</span> &nbsp;
+<span style="color:#ffb360">Amber · speed or cadence outside range</span> &nbsp;
+<span style="color:#9aaab7">Gray · incomplete evidence</span></p>
+<p>Click the strip to seek. The readout covers the preceding Azahar update interval. Video frame counts include repeated game images.</p>
+<nav></nav>
+</article>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const intervals = TIMING_ROWS;
+  const box = document.querySelector('#review');
+  const video = box.querySelector('video'), canvas = box.querySelector('canvas');
+  const ctx = canvas.getContext('2d'), duration = intervals[intervals.length-1][1];
+  const x = t => t * canvas.width / duration;
+  const uncertain = r => /unknown|stale|counter_gap|capture_gap/.test(r[5]);
+  const color = r => uncertain(r) ? '#9aaab7' : r[5] === 'review' ? '#60d1c1' : '#ffb360';
+  const strip = document.createElement('canvas');
+  strip.width = canvas.width; strip.height = canvas.height;
+  const paint = strip.getContext('2d');
+  for (const r of intervals) {
+    paint.fillStyle = color(r);
+    paint.fillRect(Math.floor(x(r[0])), 6, Math.ceil(x(r[1])-x(r[0])), 28);
+  }
+  function update() {
+    const t = video.currentTime, r = intervals.find(row => row[1] > t);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(strip,0,0);
+    ctx.fillStyle = 'white'; ctx.fillRect(x(t)-3,0,6,40);
+    const output = box.querySelector('output');
+    output.style.color = r ? color(r) : '#9aaab7';
+    if (!r || uncertain(r)) {
+      output.textContent = 'Timing unavailable here. Exclude this interval from pacing comparisons.';
+      return;
+    }
+    output.textContent = r[0]+'–'+r[1]+' s  ·  '+r[2]+'% emulation  ·  '+r[3]+' game FPS  ·  '+r[4]+
+      ' captured frames  ·  '+(r[5] === 'review' ? 'Review' : 'Exclude from pacing comparisons');
+  }
+  function seek(t) {
+    video.currentTime = t;
+    box.scrollIntoView({block:'center'});
+    update();
+  }
+  canvas.onclick = e => seek(e.offsetX/canvas.clientWidth*duration);
+  for (const link of document.querySelectorAll('a[data-offset]')) {
+    link.onclick = e => { e.preventDefault(); seek(Number(link.dataset.offset)); };
+    if (['intro','lock','inspect','ooze','fire','prompt1','swipe','damage','kick','prompt3','late','support','defeat'].includes(link.dataset.event)) {
+      const button = document.createElement('button');
+      button.textContent = link.dataset.event[0].toUpperCase()+link.dataset.event.slice(1);
+      button.onclick = () => seek(Math.max(0,Number(link.dataset.offset)-1));
+      box.querySelector('nav').append(button);
+    }
+  }
+  for (const name of ['timeupdate','loadedmetadata','seeked']) video.addEventListener(name,update);
+  update();
+});
+</script>

@@ -1,0 +1,424 @@
+{
+  "arc_entries": 50312,
+  "arc_inflated_bytes": 973017496,
+  "arc_tex_format_bytes": {
+    "1": 1,
+    "3": 4,
+    "7": 1,
+    "10": 1,
+    "11": 3892,
+    "12": 2841,
+    "14": 5,
+    "16": 10,
+    "17": 5
+  },
+  "arc_types": {
+    "02833703": 9,
+    "05288748": 1,
+    "059bc928": 1559,
+    "07437cce": 34,
+    "0a3e643b": 136,
+    "13ac3d41": 2,
+    "14b5c8e6": 1122,
+    "1a5444d9": 564,
+    "1b520b68": 824,
+    "1c0776a9": 147,
+    "1cc22f91": 601,
+    "22948394": 43,
+    "235a4890": 34,
+    "241f5deb": 6760,
+    "242bb29a": 93,
+    "254a0337": 29,
+    "25697144": 359,
+    "2618de3f": 901,
+    "271d08fe": 197,
+    "2749c8a8": 2498,
+    "276de8b7": 3,
+    "2a3a6664": 36,
+    "2b399b97": 1280,
+    "2d462600": 8,
+    "2d6455b1": 11,
+    "3121865a": 62,
+    "39c52040": 409,
+    "3a6a5a4d": 40,
+    "3b9c41f1": 2,
+    "4c0db839": 599,
+    "4ca26828": 204,
+    "4e397417": 710,
+    "51120f02": 61,
+    "51fc779f": 1214,
+    "535d969f": 24,
+    "5521bb96": 1,
+    "58a15856": 2498,
+    "5f03be0b": 33,
+    "5f36b659": 110,
+    "61a3ccb0": 11,
+    "65d3ac8e": 437,
+    "66b45610": 6110,
+    "67195a2e": 14374,
+    "6d5ae854": 2205,
+    "6e45fabb": 142,
+    "73850d05": 2044,
+    "76820d81": 1516,
+    "7808ea10": 20,
+    "791da5c9": 172,
+    "7a098625": 62,
+    "7a1f334c": 1
+  },
+  "extensions": {
+    ".acp": {
+      "bytes": 136,
+      "files": 1
+    },
+    ".arc": {
+      "bytes": 1005712900,
+      "files": 2736
+    },
+    ".arg": {
+      "bytes": 2100,
+      "files": 9
+    },
+    ".ase": {
+      "bytes": 17405,
+      "files": 1
+    },
+    ".atp": {
+      "bytes": 69916,
+      "files": 108
+    },
+    ".blt": {
+      "bytes": 128,
+      "files": 1
+    },
+    ".cad": {
+      "bytes": 61114,
+      "files": 403
+    },
+    ".cfl": {
+      "bytes": 292,
+      "files": 1
+    },
+    ".csl": {
+      "bytes": 3048,
+      "files": 2
+    },
+    ".ctc": {
+      "bytes": 5272,
+      "files": 11
+    },
+    ".cwc": {
+      "bytes": 1552,
+      "files": 6
+    },
+    ".e2d": {
+      "bytes": 7040,
+      "files": 4
+    },
+    ".ean": {
+      "bytes": 8912,
+      "files": 9
+    },
+    ".ecd": {
+      "bytes": 12329,
+      "files": 77
+    },
+    ".efl": {
+      "bytes": 4219008,
+      "files": 822
+    },
+    ".efs": {
+      "bytes": 1004,
+      "files": 1
+    },
+    ".elt": {
+      "bytes": 56704,
+      "files": 154
+    },
+    ".epl": {
+      "bytes": 210640,
+      "files": 330
+    },
+    ".epm": {
+      "bytes": 99177,
+      "files": 29
+    },
+    ".evm": {
+      "bytes": 76248,
+      "files": 2
+    },
+    ".fcm": {
+      "bytes": 3936,
+      "files": 2
+    },
+    ".fls": {
+      "bytes": 9838,
+      "files": 3
+    },
+    ".fsm": {
+      "bytes": 449243,
+      "files": 78
+    },
+    ".gcd": {
+      "bytes": 2936,
+      "files": 32
+    },
+    ".gfd": {
+      "bytes": 43295,
+      "files": 7
+    },
+    ".gii": {
+      "bytes": 516,
+      "files": 1
+    },
+    ".glp": {
+      "bytes": 6624,
+      "files": 2
+    },
+    ".gmd": {
+      "bytes": 2546831,
+      "files": 733
+    },
+    ".gui": {
+      "bytes": 1836880,
+      "files": 101
+    },
+    ".hlp": {
+      "bytes": 7808,
+      "files": 1
+    },
+    ".ini": {
+      "bytes": 21164,
+      "files": 1
+    },
+    ".itp": {
+      "bytes": 8169,
+      "files": 2
+    },
+    ".jul": {
+      "bytes": 33816,
+      "files": 2
+    },
+    ".lar": {
+      "bytes": 128996,
+      "files": 60
+    },
+    ".lcm": {
+      "bytes": 1185772,
+      "files": 80
+    },
+    ".lfx": {
+      "bytes": 285596,
+      "files": 1
+    },
+    ".lmt": {
+      "bytes": 18283028,
+      "files": 454
+    },
+    ".lvt": {
+      "bytes": 135192,
+      "files": 173
+    },
+    ".mca": {
+      "bytes": 1545156540,
+      "files": 12947
+    },
+    ".mcl": {
+      "bytes": 4696,
+      "files": 2
+    },
+    ".mcm": {
+      "bytes": 260,
+      "files": 1
+    },
+    ".mod": {
+      "bytes": 42369662,
+      "files": 674
+    },
+    ".moflex": {
+      "bytes": 566497249,
+      "files": 80
+    },
+    ".mot": {
+      "bytes": 45552,
+      "files": 3
+    },
+    ".mrl": {
+      "bytes": 695548,
+      "files": 673
+    },
+    ".mse": {
+      "bytes": 531338,
+      "files": 194
+    },
+    ".package": {
+      "bytes": 0,
+      "files": 441
+    },
+    ".pfp": {
+      "bytes": 1728,
+      "files": 12
+    },
+    ".plp": {
+      "bytes": 540,
+      "files": 5
+    },
+    ".ppv": {
+      "bytes": 3384,
+      "files": 2
+    },
+    ".resmap": {
+      "bytes": 808575,
+      "files": 437
+    },
+    ".rev": {
+      "bytes": 16,
+      "files": 1
+    },
+    ".rev_ctr": {
+      "bytes": 9208,
+      "files": 1
+    },
+    ".rmm": {
+      "bytes": 556,
+      "files": 1
+    },
+    ".rtex": {
+      "bytes": 64,
+      "files": 4
+    },
+    ".rvl": {
+      "bytes": 1552,
+      "files": 30
+    },
+    ".sbc": {
+      "bytes": 383978,
+      "files": 136
+    },
+    ".sbk": {
+      "bytes": 493945,
+      "files": 326
+    },
+    ".sbp": {
+      "bytes": 660,
+      "files": 11
+    },
+    ".scd": {
+      "bytes": 144,
+      "files": 1
+    },
+    ".scm": {
+      "bytes": 1264,
+      "files": 2
+    },
+    ".scs": {
+      "bytes": 3960,
+      "files": 1
+    },
+    ".sdl": {
+      "bytes": 756293,
+      "files": 186
+    },
+    ".srq": {
+      "bytes": 655072,
+      "files": 337
+    },
+    ".ssl": {
+      "bytes": 2160,
+      "files": 4
+    },
+    ".stq": {
+      "bytes": 2674956,
+      "files": 196
+    },
+    ".swp": {
+      "bytes": 6351,
+      "files": 28
+    },
+    ".tbl": {
+      "bytes": 3064604,
+      "files": 92
+    },
+    ".tca": {
+      "bytes": 704,
+      "files": 1
+    },
+    ".tcm": {
+      "bytes": 8500,
+      "files": 2
+    },
+    ".tcp": {
+      "bytes": 25409,
+      "files": 8
+    },
+    ".tex": {
+      "bytes": 144528336,
+      "files": 1144
+    },
+    ".trc": {
+      "bytes": 72,
+      "files": 2
+    },
+    ".usc": {
+      "bytes": 1980,
+      "files": 1
+    },
+    ".way": {
+      "bytes": 8117,
+      "files": 1
+    },
+    ".zon": {
+      "bytes": 7429,
+      "files": 2
+    }
+  },
+  "file_bytes": 3344304967,
+  "files": 24429,
+  "largest_arc": {
+    "name": "archive/model/stage/s2/s200/s200_1_scroll.arc",
+    "offset": 882100400,
+    "size": 6505532
+  },
+  "loose_mca_headers": {
+    "MADP 1ch 10000Hz": 37,
+    "MADP 1ch 10500Hz": 1,
+    "MADP 1ch 11025Hz": 2307,
+    "MADP 1ch 12000Hz": 138,
+    "MADP 1ch 13000Hz": 28,
+    "MADP 1ch 14000Hz": 131,
+    "MADP 1ch 15000Hz": 8,
+    "MADP 1ch 16000Hz": 9090,
+    "MADP 1ch 18000Hz": 104,
+    "MADP 1ch 20000Hz": 1,
+    "MADP 1ch 2000Hz": 2,
+    "MADP 1ch 22000Hz": 1,
+    "MADP 1ch 22050Hz": 49,
+    "MADP 1ch 23000Hz": 1,
+    "MADP 1ch 24000Hz": 1,
+    "MADP 1ch 32000Hz": 21,
+    "MADP 1ch 32728Hz": 8,
+    "MADP 1ch 32768Hz": 6,
+    "MADP 1ch 4000Hz": 16,
+    "MADP 1ch 44100Hz": 1,
+    "MADP 1ch 48000Hz": 1,
+    "MADP 1ch 6000Hz": 88,
+    "MADP 1ch 7000Hz": 1,
+    "MADP 1ch 8000Hz": 188,
+    "MADP 1ch 9000Hz": 50,
+    "MADP 1ch 9500Hz": 64,
+    "MADP 2ch 14000Hz": 3,
+    "MADP 2ch 16000Hz": 3,
+    "MADP 2ch 18000Hz": 1,
+    "MADP 2ch 19000Hz": 1,
+    "MADP 2ch 20000Hz": 4,
+    "MADP 2ch 22000Hz": 1,
+    "MADP 2ch 22050Hz": 1,
+    "MADP 2ch 24000Hz": 3,
+    "MADP 2ch 32000Hz": 25,
+    "MADP 2ch 32728Hz": 547,
+    "MADP 2ch 32768Hz": 12,
+    "MADP 2ch 8000Hz": 3
+  },
+  "sha256": "8c5770c06d3745f5edec3b01ecd8395ad7d14866a6242b0ce4422334c879ffdf",
+  "stage_archives": 167,
+  "zlib_entries": 10516
+}

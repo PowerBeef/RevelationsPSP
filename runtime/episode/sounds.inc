@@ -1,0 +1,12 @@
+// Symbol, source cue, mix peak. Read by the converter and audio mixer.
+CUE(SHOT, "wp1000_wep_fire_L", 15500)
+CUE(THREAT, "em1000_vo_atk01", 9700)
+CUE(LATCH, "em1000_atk_plstart", 10000)
+CUE(BITE, "em1000_atk_pl01_01", 10000)
+CUE(PAIN, "pl1010_ENG_vo_dmg_00_01", 10500)
+CUE(PAIN_ALT, "pl1010_ENG_vo_dmg_00_02", 11000)
+CUE(EFFORT, "pl1010_ENG_vo_atk_kick", 12100)
+CUE(KICK, "pl_kick_400", 12400)
+CUE(SWING, "pl_swing_knife", 9900)
+CUE(CONTACT, "pl_knife_hit", 10500)
+CUE(FALL, "em1000_dmg_dead", 11200)

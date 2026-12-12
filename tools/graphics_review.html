@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Episode 1 · Graphics review</title>
+<style>
+:root {color-scheme:dark; --bg:#0b141c; --panel:#10202c; --line:#304652; --fg:#f1f6f6; --soft:#adc2ca;
+  --teal:#87e4da; --amber:#ffbc78; --ink:#08242b; --track:#293e49; --focus:#ffd089;
+  font:16px/1.48 system-ui,sans-serif; background:var(--bg); color:var(--fg); accent-color:var(--teal);
+  scrollbar-color:var(--line) var(--bg); caret-color:var(--teal); font-variant-numeric:tabular-nums}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {width:min(92%,1136px); margin:0 auto; padding-bottom:2rem}
+::selection {background:var(--teal); color:var(--ink)}
+a {color:var(--teal); text-underline-offset:.23em; text-decoration-thickness:1px}
+button,select {font:inherit; font-size:.9rem; font-weight:560; background:var(--panel); color:var(--fg);
+  min-height:40px; padding:.42rem .85rem; border:1px solid #49616c; border-radius:6px; cursor:pointer}
+select {max-width:100%}
+button:hover:not(:disabled),select:hover {border-color:var(--teal); background:#1b3340}
+button:active:not(:disabled) {background:#2d4956}
+button[aria-pressed=true],button[aria-pressed=true]:hover {background:var(--teal);color:var(--ink);border-color:var(--teal)}
+button:disabled {opacity:.5; cursor:default}
+:focus-visible {outline:3px solid var(--focus);outline-offset:4px}
+header,footer,.between,.row,nav,.group,figcaption {display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+header,footer,.between,figcaption {justify-content:space-between}
+header {padding:1.5rem 0 .85rem}
+header a, footer, .sub, figcaption {font-size:.875rem}
+header .row,footer .row {gap:1.2rem}
+h1,h2,h3,p,figure {margin:0}
+h1 {font-size:1.52rem; letter-spacing:-.025em; font-weight:660}
+h1 span {color:var(--soft); font-weight:460}
+h2 {font-size:1.35rem; font-weight:640; letter-spacing:-.018em}
+h3 {font-size:1.08rem; font-weight:620}
+p {color:var(--soft);max-width:76ch;margin-top:.42rem}
+strong {color:var(--fg);font-weight:620}
+nav {border-bottom:1px solid var(--line);gap:1.55rem}
+nav button {background:none; border:0; padding:.45rem 0 .7rem; color:var(--soft); font-size:1rem;border-radius:0;
+  border-bottom:3px solid transparent}
+nav button[aria-current=page] {border-color:var(--teal);color:var(--teal)}
+nav button:hover:not(:disabled) {background:none;color:var(--fg)}
+nav .sub {margin-left:auto}
+.sub,footer,figcaption span {color:var(--soft)}
+main section {padding-top:1.3rem}
+main section > .between,#viewer>.between {margin-bottom:1rem}
+.group {gap:0}
+.group button {border-radius:0}
+.group button+button {margin-left:-1px}
+.group button:first-child {border-radius:6px 0 0 6px}
+.group button:last-child {border-radius:0 6px 6px 0}
+.group button:focus-visible {z-index:1}
+#event {min-width:14rem}
+#navigate {display:flex;gap:.45rem;max-width:100%}
+#navigate button {display:grid;place-items:center;width:40px;flex:none;padding:0}
+svg {display:block; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round;stroke-width:1.8}
+#screen {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+figcaption {padding-bottom:.45rem}
+img {max-width:100%;display:block}
+#screen img {width:100%;background:var(--panel);aspect-ratio:5/3}
+#screen.native,#screen.wipe {display:block;max-width:800px;margin:auto}
+#screen.native {max-width:480px}
+#screen.native img {aspect-ratio:480/272}
+#screen.native #left {display:none}
+#screen.wipe {position:relative}
+.wipe #right {position:absolute;inset:0;pointer-events:none;clip-path:inset(0 0 0 var(--split))}
+.wipe #right img {border:0}
+.wipe figcaption {visibility:hidden}
+.wipe:after {content:"";position:absolute;top:1.7rem;bottom:0;left:var(--split);width:2px;background:var(--fg);pointer-events:none}
+#slide {display:grid;grid-template-columns:auto minmax(30px,1fr) auto;align-items:center;gap:1rem;max-width:800px;
+  margin:0 auto -1.6rem;position:relative; z-index:1;font-size:.9rem}
+input[type=range] {width:100%;cursor:ew-resize;margin:0;min-height:26px}
+#observe {margin-top:1.1rem; display:grid;grid-template-columns:minmax(0,1.7fr) minmax(225px,1fr);gap:2rem}
+#observe p {font-size:.97rem}
+#observe .sub {line-height:1.65}
+#observe strong {display:block}
+#observe time {color:var(--fg)}
+.notice {color:var(--amber);max-width:none}
+article {border-top:1px solid var(--line);margin-top:1.6rem;padding-top:1.35rem}
+#props {display:grid;grid-template-columns:minmax(240px,1fr) minmax(220px,256px) minmax(220px,256px);gap:1.5rem}
+#props figure {display:flex;flex-direction:column;align-items:flex-start;gap:.7rem}
+#props img {background:#091017;max-width:100%;height:auto}
+#props figcaption {flex-direction:column;gap:.08rem;align-items:start}
+#props .sub {margin-top:1rem}
+#viewNote {margin-top:1rem}
+.number {font-variant-numeric:tabular-nums;color:var(--teal)}
+.legend {display:flex;gap:1.4rem;flex-wrap:wrap;color:var(--soft);margin:1.2rem 0 .3rem;font-size:.87rem}
+.legend span {display:flex;gap:.5rem;align-items:center}
+.legend i {height:10px;width:15px;background:var(--soft)}
+.legend .modeled {background:var(--teal)}
+.bars {display:grid; grid-template-columns:145px minmax(55px,1fr) 128px minmax(120px,auto);gap:.75rem;
+  align-items:center;padding:.75rem 0;border-bottom:1px solid var(--line);font-size:.92rem}
+.bars b {font-weight:550}
+.bars .col {text-align:right}
+.track {display:grid;gap:5px}
+.track span {background:var(--soft);height:7px}
+.track span+span {background:var(--teal)}
+.bars.header {color:var(--soft);font-size:.8rem}
+.scroll {overflow:auto;margin-top:.8rem}
+table {font-size:.91rem; border-collapse:collapse;text-align:right;width:100%;white-space:nowrap}
+td,th {padding:.58rem .7rem;border-bottom:1px solid var(--line)}
+th {font-weight:540;color:var(--soft);background:var(--panel)}
+tbody th {background:transparent;color:var(--fg)}
+tr :first-child {text-align:left}
+tr.current {background:#17313b}
+tr.current th {color:var(--teal)}
+footer {margin-top:2.35rem;padding-top:1.05rem;border-top:1px solid var(--line)}
+#edram {display:flex;margin:1.2rem 0 .8rem;gap:2px}
+#edram span {height:34px;display:grid;place-items:center;background:#395e70;line-height:1;
+  font-weight:570;font-size:.87rem;overflow:hidden}
+#edram #z {background:#41505f}
+#edram #space {background:var(--teal);color:var(--ink)}
+#ram-text {margin-top:1.2rem;color:var(--fg);font-size:1.1rem}
+fieldset {border:0;padding:0;margin:1rem 0 0;min-width:0}
+legend {padding:0;margin-bottom:.7rem;font-weight:560}
+label {display:flex;gap:.45rem;align-items:center}
+input[type=checkbox] {width:18px;height:18px;flex:none;margin:0}
+@media(max-width:850px){
+ #props {grid-template-columns:repeat(2,minmax(0,1fr))}
+ #props>div {grid-column:1/-1}
+ #observe {gap:1rem;grid-template-columns:1fr}
+ nav .sub {display:none}
+ .bars {grid-template-columns:115px 1fr 84px 110px}
+ .bars .col {display:flex;flex-direction:column}
+}
+@media(max-width:660px){
+ header {padding-top:1rem}
+ header .row {gap:1rem}
+ h1 {font-size:1.3rem}
+ nav {gap:1.15rem}
+ nav button {font-size:.93rem}
+ #screen {grid-template-columns:1fr}
+ #screen.wipe {margin:0}
+ #screen.wipe figcaption {display:none}
+ .wipe:after {top:0}
+ #slide {margin-bottom:.4rem}
+ .bars {grid-template-columns:1fr 1.25fr 1fr;gap:.3rem;font-size:.87rem}
+ .bars .col {display:block}
+ .bars .track {grid-row:2;grid-column:1/-1}
+ .bars.header .track {display:none}
+ .bars .hide {display:none}
+ #props {gap:1rem}
+ #props figcaption {font-size:.8rem}
+ #navigate {width:100%}
+ #event {min-width:0;width:100%}
+ button,select {padding-inline:.65rem;min-height:42px}
+ #edram span {font-size:.75rem}
+ #edram #z {color:transparent}
+}
+@media(max-width:375px){
+ body {width:94%}
+ #props {grid-template-columns:1fr}
+ .group button {padding-inline:.5rem;font-size:.85rem}
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Episode 1 <span>/ Graphics review</span></h1>
+<div class="row"><a id="parity" href="../parity/index.html">Comparison report</a><a href="audit.json">Audit data</a></div>
+</header>
+<nav aria-label="Review">
+<button data-panel="compare" aria-current="page">Frames</button>
+<button data-panel="work">Workload</button>
+<button data-panel="memory">Memory</button>
+<span class="sub">PSP-1000 target · Hardware timing pending</span>
+</nav>
+<noscript><p>Enable JavaScript to compare the local images or open the audit data above.</p></noscript>
+<main>
+<section id="compare" aria-label="Capture comparison">
+<p class="notice" id="empty" hidden></p>
+<div id="viewer">
+<div class="between">
+ <div id="navigate">
+  <button aria-label="Previous view" id="prev"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="m13 4-6 6 6 6"/></svg></button>
+  <select id="event" aria-label="Episode landmark"></select>
+  <button aria-label="Next view" id="next"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg></button>
+ </div>
+ <div class="group" role="group" aria-label="Comparison mode">
+  <button data-mode="pair" aria-pressed="true">Side by side</button>
+  <button data-mode="wipe" aria-pressed="false">Wipe</button>
+  <button data-mode="native" aria-pressed="false">Full PSP</button>
+ </div>
+</div>
+<div id="slide" hidden><strong>Azahar</strong><input id="wipe" type="range" min="0" max="100" value="50" aria-label="Azahar share of comparison"><strong>PSP</strong></div>
+<div id="screen" style="--split:50%">
+ <figure id="left"><figcaption><strong>Azahar · 3DS</strong><span>400 × 240 upper screen</span></figcaption>__SOURCE_VIEW__</figure>
+ <figure id="right"><figcaption><strong>PPSSPP · PSP</strong><span id="size">400 × 240 center crop</span></figcaption>__PORT_VIEW__</figure>
+</div>
+<div id="observe" aria-live="polite">
+ <div><h2 id="scene"></h2><p id="finding"></p></div>
+ <div class="sub"><strong id="clocks"></strong><div id="times"></div><div id="quality"></div></div>
+</div>
+<p id="viewNote" class="sub"></p>
+<p id="missing" class="notice" hidden>A frame could not be loaded. Run make parity and make graphics-audit to refresh the image pair.</p>
+</div>
+<article id="props">
+ <div><h3>What the door is missing</h3>
+ <p id="draws"></p>
+ <p>Replace the flat panels with the supplied door and chain meshes. Check stencil orientation, the bottom strand and the red lock during the release.</p>
+ <p class="sub">Decoded source textures · Original RGB before PSP quantization</p>
+ </div>
+ <figure>__DOOR_TEXTURE__<figcaption><strong>Ship door · om1000</strong><span>256 × 256 · 644 triangles</span></figcaption></figure>
+ <figure>__CHAIN_TEXTURE__<figcaption><strong>Chain lock · om1600</strong><span>256 × 128 · 1,046 triangles</span></figcaption></figure>
+</article>
+</section>
+<section id="work" aria-label="Rendering workload" hidden>
+<div class="between">
+ <h2>Room geometry at the 95th percentile</h2>
+ <label>Cell size <select id="grid"><option value="6">6 metres</option><option value="3" selected>3 metres</option><option value="2">2 metres</option></select></label>
+</div>
+<p>Compare the current horizontal visibility check with a six-plane test of 3D cell bounds. Both use the same world triangles. Each figure is an independent percentile across the replay.</p>
+<div class="legend"><span><i></i>Current host replay</span><span><i class="modeled"></i>Estimated after repacking</span></div>
+<div class="bars header"><span>Location</span><span class="track">World triangles</span><span class="col">Triangles</span><span class="col">Draws / runs</span></div>
+<div id="chart" aria-live="polite"></div>
+<p class="sub">A run merges adjacent visible index ranges with identical state. Actual time depends on list construction, per-cell tests, overdraw and cache behavior.</p>
+<article>
+ <h2>Lower passage · projection risk</h2>
+ <p>Changing the maximum edge length also changes the chance that a triangle crosses the PSP screen coordinate limit. The highlighted row is the current converter. This test ignores occlusion and GE rounding.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="Edge length, memory and projection estimates">
+ <table><thead><tr><th>Maximum edge</th><th>Room triangles</th><th>Mesh KiB</th><th>Flagged views</th><th>Peak candidates</th></tr></thead><tbody id="sweep"></tbody></table></div>
+ <p class="sub">Review flagged views against a clipped reference before changing the mesh. The test flags a triangle when its ideal screen overlap reaches 0.5 pixel² after a guard violation.</p>
+</article>
+<article><h2>Character geometry</h2>
+ <p>A trial partition groups triangles into draws with at most eight joints. One-joint pieces can also use a rigid transform. Counts include alternative hand poses and accessories.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="Actor palette trial">
+ <table><thead><tr><th>Actor</th><th>Joints</th><th>Batches</th><th>Rigid batches</th><th>Trial batches</th><th>Extra vertices</th></tr></thead><tbody id="actors"></tbody></table></div>
+ <p class="sub" id="skin"></p>
+</article>
+</section>
+<section id="memory" aria-label="Graphics memory" hidden>
+<div class="between"><h2>Graphics memory</h2>
+ <div class="row"><label>Color format <select id="color"><option value="2">RGB 5650</option><option value="4">RGBA 8888</option></select></label>
+ <label>Color buffers <select id="buffers"><option>2</option><option>3</option></select></label></div>
+</div>
+<p>The PSP-1000 has 2,048 KiB of GE memory. A 480 × 272 image uses a 512-pixel stride here. Each layout keeps one 16-bit depth buffer.</p>
+<div id="edram" aria-hidden="true"><span id="rgb">Color</span><span id="z">Depth</span><span id="space">Free</span></div>
+<div id="memory-label" aria-live="polite"></div>
+<p id="hot" class="sub"></p>
+<article>
+ <h2>Texture overlap at a doorway</h2>
+ <p>Estimate the main RAM needed to hold two neighboring rooms and selected actors at current texture quality. This exercise reserves 6.50 MiB of the planned 24 MiB application budget for texture storage.</p>
+ <fieldset><legend>Resident pages</legend>
+  <div class="row"><select id="pair" aria-label="Adjacent room pair"></select>
+   <label><input type="checkbox" id="enemy" checked>Enemy</label>
+   <label><input type="checkbox" id="gate" checked>Opening door and chain</label>
+  </div>
+ </fieldset>
+ <p id="ram-text" aria-live="polite"></p><p id="parts" class="sub"></p>
+ <p class="sub">Includes Jill and Parker. Excludes future light data, masks and alignment. No page is counted twice across rooms. The opening props add 252 KiB at three mip levels.</p>
+</article>
+<article><h2>Current embedded pack</h2>
+ <p id="weight"></p>
+ <div class="scroll" role="region" aria-label="Unique pack bytes by type" tabindex="0"><table>
+ <thead><tr><th>Allocation</th><th>Bytes</th><th>Share</th></tr></thead><tbody id="ledger"></tbody>
+ </table></div>
+</article>
+</section>
+</main>
+<footer><span id="method"></span><div class="row"><a href="trace.csv">Frame counts</a><a href="views.csv">Cameras</a><a href="../../docs/GRAPHICS_OVERHAUL.md">Plan</a><a href="../../docs/PSP_HARDWARE.md">Research</a></div></footer>
+<script type="application/json" id="evidence">__REVIEW_DATA__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("evidence").textContent);
+const {events,audit}=data,{pack,probe,source}=audit;
+const rooms=["Boarding deck","Cargo hold","First passage","Storeroom","Lower passage","Dining room","Galley"];
+const fmt=n=>n.toLocaleString("en-US"), kib=n=>fmt(+(n/1024).toFixed(2))+" KiB";
+const names={
+  intro:"Boarding deck",rail:"Rail turn",stairs:"Deck stairs",crates:"Crates",lock:"Chained hatch",landing:"Cargo hold",
+  passage:"First passage",store:"Storeroom",lower:"Lower passage",dining:"Dining room",galley:"Galley entry",
+  inspect:"Drain inspection",ooze:"First reveal",fire:"First shot",fire2:"Second shot",fire3:"Third shot",
+  prompt1:"First grab",release1:"First escape",swipe:"Swipe",attack:"Incoming grab",damage:"Second grab",
+  struggle:"Struggle",escape:"Second escape",kick:"Release kick",prompt3:"Third grab",late:"Late struggle",
+  release3:"Late release",support:"Partner support",defeat:"Final recoil",down:"Collapse",victory:"After the fight"
+};
+const notes={
+  lock:"The warm, lettered door and curved metal links are missing. The PSP uses flat rectangles for the door, two stepped diagonals and a red lock. Check the lower chain and the highlight on each link.",
+  intro:"Compare sky detail, the life ring, rail depth and wet floor. Review the native PSP frame for edge visibility and HUD overlap.",
+  lower:"The original has a localized light pool. The two cameras face different surfaces. Align the wall before judging lighting or texture fidelity.",
+  inspect:"These frames straddle the interaction. Azahar still shows the drain prompt while the PSP already shows the enemy. Split this event before measuring visual error.",
+  struggle:"Compare face size, contact at the wrist, camera roll and the legibility of the escape prompt. The two systems use different button labels.",
+  support:"The actor distances and camera differ. Confirm the partner’s position and stage before judging light or material response.",
+  victory:"The original continues beyond the playable route. The completion banner marks the prototype boundary."
+};
+function tableRow(target,items,current=false){
+  const tr=document.createElement("tr");
+  if(current)tr.className="current";
+  items.forEach((cell,i)=>{
+    const el=document.createElement(i?"td":"th");
+    if(!i)el.scope="row";
+    el.textContent=cell;
+    tr.append(el);
+  });
+  $(target).append(tr);
+}
+$("parity").hidden=!data.parity;
+$("method").textContent="EP04 · "+fmt(probe.all.frames)+" host frames · Physical timing pending";
+const panels=document.querySelectorAll("[data-panel]");
+function setPanel(name){
+  for(const tab of panels){
+    const selected=name===tab.dataset.panel;
+    $(tab.dataset.panel).hidden=!selected;
+    if(selected)tab.setAttribute("aria-current","page");
+    else tab.removeAttribute("aria-current");
+  }
+}
+for(const tab of panels)tab.onclick=()=>setPanel(tab.dataset.panel);
+const modes=document.querySelectorAll("[data-mode]");
+let mode="pair";
+function setMode(name){
+  mode=name;
+  $("screen").className=name;
+  $("slide").hidden=name!=="wipe";
+  $("size").textContent=name==="native"?"480 × 272 full viewport":"400 × 240 center crop";
+  for(const b of modes)b.setAttribute("aria-pressed",String(name===b.dataset.mode));
+  showFrame();
+}
+function showFrame(){
+  const i=$("event").selectedIndex,item=events[i];
+  if(!item)return;
+  const key=item.event, ref=item.reference, game=item.psp, title=names[key]||key;
+  $("prev").disabled=i===0;
+  $("next").disabled=i===events.length-1;
+  $("missing").hidden=true;
+  $("source").alt="Azahar · "+title;
+  $("port").alt="PSP · "+title;
+  $("source").src="../parity/"+key+"-Azahar.png";
+  $("port").src=mode==="native" && item.native?item.native:"../parity/"+key+"-PSP.png";
+  $("scene").textContent=title;
+  $("clocks").textContent=(rooms[game.room]||"Episode 1")+" · "+(i+1)+" of "+events.length;
+  $("finding").textContent=notes[key]||ref.notes||"Review the camera, pose and location against the capture.";
+  const seconds=n=>Number.isFinite(n)?n.toFixed(2)+" s":"unavailable";
+  $("times").textContent="Video "+seconds(ref.offset)+" · PSP simulation "+seconds(game.seconds);
+  $("quality").textContent=ref.status==="review" && ref.speed && ref.fps?
+    "Azahar "+ref.speed+"% speed · "+ref.fps+" App FPS · Review timing":
+    "Timing excluded · "+(ref.status||"unknown").replaceAll("|"," / ").replaceAll("_"," ");
+  $("viewNote").textContent=(mode==="native"?"Full-width PSP capture without stride padding. ":
+    "The PSP comparison trims 13 pixels per side and scales the result. ")+"Views can differ in pose and angle. The clocks have independent origins.";
+  $("props").hidden=key!=="lock";
+}
+if(events.length){
+  for(const id of ["source","port"])$(id).onerror=()=>{$("missing").hidden=false};
+  events.forEach(({event},i)=>$("event").add(new Option(String(i+1).padStart(2,"0")+" · "+(names[event]||event),event)));
+  if(events.some(e=>e.event==="lock"))$("event").value="lock";
+  if(events.some(e=>e.event===location.hash.slice(1)))$("event").value=location.hash.slice(1);
+  $("prev").onclick=()=>{$("event").selectedIndex--;showFrame()};
+  $("next").onclick=()=>{$("event").selectedIndex++;showFrame()};
+  $("event").onchange=showFrame;
+  $("wipe").oninput=()=>{$("screen").style.setProperty("--split",$("wipe").value+"%")};
+  for(const b of modes){
+    if(b.dataset.mode==="native" && !events.every(e=>e.native))b.hidden=true;
+    b.onclick=()=>setMode(b.dataset.mode);
+  }
+  showFrame();
+}else{
+  $("viewer").hidden=true;
+  setPanel("work");
+}
+if(!events.length||data.stale.length){
+  $("empty").hidden=false;
+  $("empty").textContent=(events.length?data.stale.length+" old or incomplete pairs were excluded. ":"No verified capture pairs are available. ")+"Refresh the full replay and run make parity followed by make graphics-audit.";
+}
+if(["#work","#memory"].includes(location.hash))setPanel(location.hash.slice(1));
+const promptFrame=probe.first_prompt;
+$("draws").textContent=promptFrame?
+  "At frame "+promptFrame.frame+", the locked hatch takes "+promptFrame.panels+" of "+promptFrame.draws+" explicit draw calls.":"The current hatch uses untextured panels.";
+for(const f of $("props").querySelectorAll("figure"))f.hidden=!f.querySelector("img");
+if(!Object.keys(source.previews).length)$("props").querySelector(".sub").textContent="FFmpeg enables the local texture previews.";
+
+function plot(){
+  const m=$("grid").value, max=Math.max(...probe.rooms.map(r=>r.world_triangles.p95));
+  $("chart").replaceChildren();
+  [...probe.rooms,probe.all].forEach((r,i)=>{
+    const row=document.createElement("div");
+    row.className="bars";
+    const label=document.createElement("b"),track=document.createElement("div");
+    label.textContent=rooms[i]||"All frames";
+    track.className="track";
+    track.setAttribute("aria-hidden","true");
+    const triangles=[r.world_triangles.p95,r["tri"+m].p95];
+    for(const value of triangles){
+      const bar=document.createElement("span");
+      bar.style.width=100*value/max+"%";
+      track.append(bar);
+    }
+    row.append(label,track);
+    for(const pair of [triangles,[r.world_draws.p95,r["runs"+m].p95]]){
+      const col=document.createElement("div"),estimate=document.createElement("span");
+      col.className="col";
+      col.textContent=fmt(pair[0])+" / ";
+      estimate.className="number";
+      estimate.textContent=fmt(pair[1]);
+      col.append(estimate);
+      row.append(col);
+    }
+    $("chart").append(row);
+  });
+}
+$("grid").onchange=plot;
+plot();
+source.edge_sweep.results.forEach((r,i)=>tableRow("sweep",[
+  r.edge_m?r.edge_m.toFixed(2)+" m":"Unsplit",fmt(r.triangles),fmt(Math.round(r.vertex_index_bytes/1024)),
+  r.risk_frames+" / "+source.edge_sweep.cameras,r.peak_guard_candidates],i===0));
+pack.scenes.slice(7).forEach((r,i)=>{
+  const trials=r.palette_trial;
+  tableRow("actors",[["Jill","Parker","Ooze"][i],r.bones,r.batches,trials.filter(t=>t.joints===1).length,
+    trials.reduce((a,t)=>a+t.palettes.length,0),trials.reduce((a,t)=>a+t.duplicate_vertices,0)]);
+});
+$("skin").textContent="Peak dynamic skin allocation in the replay was "+fmt(probe.all.skin_slots.peak)+" of 10,240 slots. The trial measures partition costs only.";
+function memory(){
+  const color=136*Number($("color").value)*Number($("buffers").value),free=2048-color-272;
+  for(const [id,value] of [["rgb",color],["z",272],["space",free]]){
+    $(id).style.flex=String(value);
+  }
+  $("memory-label").textContent=fmt(color)+" KiB color + 272 KiB depth leaves "+fmt(free)+" KiB available.";
+  const budget=free-128-80-128;
+  $("hot").textContent=budget>0?
+    "Allowing 128 KiB for UI, 80 KiB for effects and 128 KiB in reserve would leave "+fmt(budget)+" KiB for frequently sampled textures.":
+    "This layout falls "+fmt(-budget)+" KiB short of the proposed 128 KiB for UI, 80 KiB for effects and 128 KiB reserve.";
+  $("hot").classList.toggle("notice",budget<0);
+}
+$("buffers").onchange=$("color").onchange=memory;
+memory();
+pack.adjacent_worlds.forEach(({rooms:[a,b]},i)=>$("pair").add(new Option(rooms[a]+" / "+rooms[b],i)));
+function ram(){
+  const area=pack.adjacent_worlds[Number($("pair").value)].map_bytes;
+  const actors=pack.by_type.actor_maps-($("enemy").checked?0:pack.scenes[9].texture_bytes);
+  const props=$("gate").checked?252*1024:0,total=area+actors+props;
+  const remaining=6.5*1024*1024-total;
+  $("ram-text").textContent=kib(total)+" used · "+kib(Math.abs(remaining))+(remaining<0?" over budget":" remaining");
+  $("ram-text").style.color=remaining<0?"var(--amber)":"var(--teal)";
+  $("parts").textContent="Room maps "+kib(area)+" · Actors "+kib(actors)+" · Props "+kib(props);
+}
+for(const id of ["enemy","gate","pair"])$(id).onchange=ram;
+ram();
+const cost=source.world_16bit_bytes;
+$("weight").textContent=fmt(pack.bytes)+" bytes in EP04. Raising every world map limit from 256 to 512 would add "+fmt(cost["512"]-cost["256"])+" bytes with three mip levels where available.";
+Object.entries(pack.by_type).sort((a,b)=>b[1]-a[1]).forEach(([name,bytes])=>
+  tableRow("ledger",[name[0].toUpperCase()+name.slice(1).replaceAll("_"," "),fmt(bytes),(100*bytes/pack.bytes).toFixed(2)+"%"]));
+</script>
+</body>
+</html>

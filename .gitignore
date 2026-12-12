@@ -1,0 +1,43 @@
+# Keep the card image, extracted assets, build/, media, saves and local
+# configuration out of Git, including formats we have not encountered yet.
+# Review new source locations alongside tools/check_source.py.
+*
+!/.gitignore
+!/AGENTS.md
+!/Makefile
+!/README.md
+!/.githooks/
+!/.githooks/pre-commit
+!/.githooks/pre-push
+
+!/docs/
+!/docs/*.md
+# Counts, checksums, identifiers, durations and input annotations only.
+!/docs/inventory.json
+!/docs/movies.json
+!/docs/stages.csv
+!/docs/take.csv
+
+!/runtime/
+!/runtime/*.c
+!/runtime/*.h
+!/runtime/*.mk
+!/runtime/episode/
+!/runtime/episode/*.c
+!/runtime/episode/*.h
+!/runtime/episode/*.mk
+# Button timings and lookup keys. Never include decoded motions or samples.
+!/runtime/episode/action_inputs.inc
+!/runtime/episode/grab_inputs.inc
+!/runtime/episode/motions.inc
+!/runtime/episode/sounds.inc
+
+!/tests/
+!/tests/*.c
+!/tests/*.h
+!/tests/*.py
+!/tools/
+!/tools/*.c
+!/tools/*.py
+!/tools/*.swift
+!/tools/*.html

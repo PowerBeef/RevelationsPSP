@@ -1,0 +1,32 @@
+event,room,native,video_seconds,ammo,reserve,notes
+intro,0,7,72.23,10,15,First deck view
+rail,0,8,73.51,10,15,Approach to the turn by the rail
+stairs,0,9,75.34,10,15,Foot of the stairs
+crates,0,10,78.51,10,15,Blocked route at the crates
+lock,0,36,153.88,10,15,Chained hatch before the first attempt. The PSP prompt uses a context action.
+landing,1,54,206.79,6,15,Four rounds spent during several attempts. The PSP replay uses one.
+passage,2,87,281.40,6,15,First passage
+store,3,95,315.34,6,15,Storeroom
+lower,4,111,385.65,6,15,Lower passage landing
+dining,5,144,575.17,6,15,Dining room entry
+galley,6,153,625.27,6,15,Galley entry
+inspect,6,164,681.80,6,15,Partner is waiting by the drain. The next screenshot shows the inspection.
+ooze,6,177,757.17,6,15,First fight with the saving indicator. Frozen counters preclude a timing comparison.
+fire,6,,1138.27,5,15,Winning retry. View after the first decrement during the fade. Timing uses the HUD edge.
+fire2,6,,1138.52,4,15,Second decrement on the winning retry
+fire3,6,,1139.15,3,15,Third decrement. The PSP route entered the galley with three more rounds.
+prompt1,6,,1142.05,3,15,First visible escape prompt on the winning retry
+release1,6,,1145.38,3,15,First prompt clears into the escape
+swipe,6,,1153.35,3,15,Close swipe between the first two grabs
+attack,6,,1158.36,3,15,Incoming second grab
+damage,6,,1159.15,3,15,Second prompt begins. No health amount inferred.
+struggle,6,,1160.80,3,15,Visible Y prompt during the sustained burst
+escape,6,,1162.45,3,15,Second prompt clears into the release
+kick,6,,1163.46,3,15,Leg extends during the second release
+prompt3,6,,1171.83,3,15,Third visible prompt
+late,6,,1176.60,3,15,Prolonged struggle with the player pressed down
+release3,6,,1178.56,3,15,Third prompt clears after the longer struggle
+support,6,,1186.60,3,15,Parker covering from the other side. No shot count or damage inferred.
+defeat,6,,1189.80,3,15,Estimate of final backward recoil. Enemy health is not visible.
+down,6,,1190.87,3,15,Enemy reaches the floor. The camera stays on the galley afterwards.
+victory,6,229,1204.39,,,Post-fight scene. PSP ends at the completion banner.
