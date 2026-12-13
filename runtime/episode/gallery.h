@@ -1,6 +1,15 @@
 #pragma once
 // Fast visual fixtures only. No frame timings, no saves and no personal profile.
 static bool continuous;
+static FILE *counts_file;
+static unsigned source_triangles(const Scene *s,bool allow_sky) {
+    unsigned n=0;
+    for (unsigned i=0;i<s->count;i++) {
+        const Batch *b=s->batch+i;
+        if (allow_sky || !(b->max_level&WORLD_SKY)) n+=b->ni/3;
+    }
+    return n;
+}
 static void pose_view(Game *g,const char *name,const Camera *angle) {
     char path[64];
     snprintf(path,sizeof path,"ms0:/%s.raw",name);
@@ -10,6 +19,11 @@ static void pose_view(Game *g,const char *name,const Camera *angle) {
     pose_tick(&episode,g);
     if (angle) camera_track.view=*angle;
     draw_game(&episode,g,true);
+    unsigned total=source_triangles(area(&episode,g->pos.room),true);
+    if (g->fade>12 && g->fade<24)
+        total+=source_triangles(area(&episode,doors[g->target].landing.room),false);
+    if (counts_file)
+        fprintf(counts_file,"%s %u %u %u %u\n",name,total,submitted,patches.replaced,patches.emitted/3);
     sceDisplayWaitVblankStart();
     sceGuSwapBuffers();
     capture(path);
@@ -140,12 +154,35 @@ static void gallery(void) {
         }
         if (marker) next++;
     }
+    // Watch the same grate at the prompt, on the two spoken lines and
+    // through the fade. Reach it with the normal interaction command.
+    if (!place(&g,&episode,(Progress){-2.17f,137.05f,pi,6,0})) return;
+    g.parker=(Agent){lookout.x,lookout.z,g.y,pi*.5f,0,false};
+    g.tick=160;
+    reset_view();
+    still(&g,"checkDrain");
+    advance(&g,&episode,(Command){.use=true});
+    if (g.stage!=REVEAL) return;
+    still(&g,"grate");
+    for (unsigned t=1;t<=145;t++) {
+        advance(&g,&episode,(Command){0});
+        pose_tick(&episode,&g);
+        if (t==23) still(&g,"call");
+        if (t==102) still(&g,"reply");
+        if (t==145) still(&g,"dim");
+    }
     if (!resume_fight(&g,&episode,(Progress){-2.17f,137.05f,0,6,0},6,15)) return;
     reset_view();
     for (int i=0;i<1800 && !g.pos.done;i++) {
         unsigned before=g.stage;
         advance(&g,&episode,encounter_input(&g));
         pose_tick(&episode,&g);
+        // Consecutive views catch depth ties that a few shot markers miss.
+        if (i<54) {
+            char aim[16];
+            snprintf(aim,sizeof aim,"aim%02d",i);
+            still(&g,aim);
+        }
         if (g.stage!=before) {
             if (g.stage==CATCHING && g.grab_no==2) still(&g,"attack");
             if (g.stage==GRABBED)

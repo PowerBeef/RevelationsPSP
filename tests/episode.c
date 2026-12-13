@@ -46,7 +46,7 @@ int main(void) {
     size=ftell(fp);
     rewind(fp);
     Pack *p=malloc(size);
-    assert(p && fread(p,1,size,fp)==(size_t)size && p->size==size && !memcmp(p->magic,"EP15",4));
+    assert(p && fread(p,1,size,fp)==(size_t)size && p->size==size && !memcmp(p->magic,"EP16",4));
     fclose(fp);
     check_stream(p);
     check_walls(p);
@@ -195,7 +195,33 @@ int main(void) {
     assert(at_drain(&g) && squared(g.parker.x-g.pos.x,g.parker.z-g.pos.z)>1);
     advance(&g,p,(Command){.use=true});
     assert(g.stage==REVEAL && !g.save);
-    for (int i=0;i<REVEAL_TICKS;i++) advance(&g,p,(Command){0});
+    Sounds lines={0};
+    unsigned calls=0;
+    CameraTrack scene_track={0};
+    for (unsigned i=0;i<REVEAL_TICKS;i++) {
+        assert(g.stage==REVEAL && g.timer==REVEAL_TICKS-i && g.fight==i && !g.save);
+        assert(!g.shots && !g.assists && !g.damaged && g.ammo==9 && g.reserve==15);
+        Camera shot=camera_tick(&scene_track,&g,p,1.5f,0);
+        assert(shot.first_person && shot.eye.y-shot.focus.y>1.5f);
+        assert(squared(shot.focus.x-drain.x,shot.focus.z-drain.z-.6f)<.01f);
+        if (i==DRAIN_CALL || i==DRAIN_ANSWER) {
+            advance(&g,p,(Command){.pause=true});
+            advance(&g,p,(Command){.use=true,.fire=true});
+            assert(g.fight==i && g.paused);
+            advance(&g,p,(Command){.pause=true});
+        }
+        unsigned before=lines.cue[VOICE];
+        combat_audio(&lines,&g);
+        if (before!=lines.cue[VOICE]) {
+            assert(i==(calls?DRAIN_ANSWER:DRAIN_CALL));
+            assert((lines.cue[VOICE]&255)==(calls?SOUND_REPLY:SOUND_INSPECT));
+            assert(inspection_line(i)==(int)calls);
+            calls++;
+        }
+        advance(&g,p,(Command){.use=true,.fire=true,.forward=1});
+    }
+    assert(calls==2 && inspection_line(DRAIN_BLACK)==-1);
+    assert(!camera_tick(&scene_track,&g,p,1.5f,1.7f).first_person);
     assert(g.stage==PURSUE && g.save && commit(slots,p,&g));
     Record checkpoint;
     assert(newest(slots,p,&checkpoint)>=0 && checkpoint.battle);

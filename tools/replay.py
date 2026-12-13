@@ -21,6 +21,9 @@ import parity
 BUILD = Path("build")
 PACK = BUILD / "Episode1/episode.bin"
 EMU = "/Applications/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL"
+# A saved EP15 recording can still be checked against its original hashes.
+# New captures always require all four phases of the close-up.
+EARLIER_EVENTS=[n for n in parity.EVENTS if n not in ("grate","call","reply","dim")]
 FIGHT = parity.EVENTS[parity.EVENTS.index("fire"):]
 EXTRA = "chart crossing hatch cargo hall descent north bend return tables end".split()
 # Only project settings. Do not import personal saves, controls or account settings.
@@ -58,7 +61,7 @@ def source_id():
     paths = [Path("runtime") / name for name in ("labels.h", "platform.h")]
     paths.extend(p for p in Path("runtime/episode").iterdir()
                  if p.suffix in (".c", ".h", ".inc", ".mk"))
-    paths.extend(Path("tools") / name for name in ("card.py", "cook.py", "episode.py", "motion.py",
+    paths.extend(Path("tools") / name for name in ("card.py", "cook.py", "episode.py", "madp.py", "motion.py",
         "props.py", "pages.py", "surfaces.py", "illumination.py", "lettering.py", "palette.py", "zones.py"))
     contents = {str(p): digest(p) for p in sorted(paths)}
     return hashlib.sha256(json.dumps(contents, sort_keys=True).encode()).hexdigest()
@@ -69,7 +72,7 @@ def verify_pbp(path,pack,split):
     boundary=unpack_from("<I",pbp,36)[0] if len(pbp)>=40 else 0
     if (not pbp.startswith(b"\0PBP") or not 40<=boundary<=len(pbp) or
             pack[:split] not in pbp[:boundary] or pbp[boundary:]!=pack[split:]):
-        raise ValueError(f"{path} does not embed the current EP15 resident pack and room archive. Rebuild before capturing")
+        raise ValueError(f"{path} does not embed the current EP16 resident pack and room archive. Rebuild before capturing")
     return hashlib.sha256(pbp).hexdigest()
 
 
@@ -96,7 +99,24 @@ def check_frame(path):
         raise ValueError(f"uniform visible frame in {path}. Verify software rendering")
 
 
-def check_stick(stick, focused=False):
+def check_inspection(stick, status, frames):
+    size=encounter_video.SIZE
+    movie=stick/"inspection.bgr565"
+    audio=stick/"audio.s16le"
+    start=frames["grate"]
+    count=frames["ooze"]-start
+    if (status.get("inspection_frames")!=count or movie.stat().st_size!=count*size or
+            status.get("audio_start",-1)<0 or status["audio_start"]+count*1470>status["samples"] or
+            audio.stat().st_size%4 or audio.stat().st_size<4*status["samples"]):
+        raise ValueError("incomplete inspection recording")
+    with movie.open("rb") as video:
+        for name in ("grate","call","reply","dim"):
+            video.seek((frames[name]-start)*size)
+            if video.read(size)!=(stick/(name+".raw")).read_bytes():
+                raise ValueError(f"inspection frame mismatch at {name}")
+
+
+def check_stick(stick, focused=False, *, earlier=False):
     words = (stick / "route.txt").read_text().split()
     status = dict(zip(words[::2], map(int, words[1::2]), strict=True))
     if (len(status)*2 != len(words) or status["room"] != 6 or status["samples"] <= 0
@@ -104,7 +124,7 @@ def check_stick(stick, focused=False):
             or ("video_frames" in status) != focused):
         raise ValueError(f"wrong replay type or unsuccessful completion in {stick}/route.txt")
     log = parity.read_events(stick)
-    names = FIGHT if focused else parity.EVENTS
+    names = FIGHT if focused else EARLIER_EVENTS if earlier else parity.EVENTS
     if list(log) != names:
         raise ValueError(f"missing, extra or out-of-order events in {stick}/events.csv")
     frames = {}
@@ -119,13 +139,15 @@ def check_stick(stick, focused=False):
     if not focused:
         with Path("docs/take.csv").open(newline="") as f:
             rooms = {row["event"]: int(row["room"]) for row in csv.DictReader(f)}
+        if earlier:
+            rooms={k:v for k,v in rooms.items() if k in EARLIER_EVENTS}
         if list(rooms) != names or any(log[k]["room"] != rooms[k] for k in names):
             raise ValueError("route and reference landmarks or rooms disagree")
     for name in names + (["end"] if focused else EXTRA):
         check_frame(stick / (name + ".raw"))
     with (stick / "fight.csv").open(newline="") as f:
         trace = list(csv.DictReader(f))
-    start = 1 if focused else frames["inspect"]
+    start = 1 if focused else frames["inspect" if earlier else "grate"]
     if len(trace) != status["frames"] - start + 1:
         raise ValueError("incomplete combat trace")
     for i, row in enumerate(trace, start):
@@ -140,22 +162,26 @@ def check_stick(stick, focused=False):
                     raise ValueError(f"{name} {field} disagrees with the combat trace")
     if focused:
         encounter_video.check_recording(stick, status)
+    elif not earlier:
+        check_inspection(stick,status,frames)
     return dict(status=status, events=len(names), combat_vblanks=dict(Counter(r["vblanks"] for r in trace)))
 
 
-def evidence(root, focused):
+def evidence(root, focused, *, earlier=False):
     files = {}
     summary = {}
     sticks = [("route", root / "memstick")]
     if focused:
         sticks.append(("fight", root / "encounter/stick"))
     for key, stick in sticks:
-        summary[key] = check_stick(stick, key == "fight")
+        summary[key] = check_stick(stick, key == "fight", earlier=earlier)
         paths = [stick / item for item in ("events.csv", "route.txt", "fight.csv")]
-        names = FIGHT + ["end"] if key == "fight" else parity.EVENTS + EXTRA
+        names = FIGHT + ["end"] if key == "fight" else (EARLIER_EVENTS if earlier else parity.EVENTS) + EXTRA
         paths.extend(stick / (name + ".raw") for name in names)
         if key == "fight":
             paths.extend(stick / item for item in ("miss.csv", "audio.s16le", "miss.bgr565", "encounter.bgr565"))
+        elif not earlier:
+            paths.extend(stick / item for item in ("inspection.bgr565","audio.s16le"))
         for path in paths:
             files[str(path.relative_to(root))] = digest(path)
     return dict(summary=summary, files=files)
@@ -165,13 +191,15 @@ def load(name, require_build=False):
     if not name:
         raise ValueError("select RUN=<name> or explicitly use RUN=legacy for build/memstick")
     if name == "legacy":
-        return BUILD, dict(name=name, build=None, focused=False, evidence=evidence(BUILD, False))
+        return BUILD, dict(name=name, build=None, focused=False, evidence=evidence(BUILD, False, earlier=True))
     root = run_path(name)
     path = root / "capture.json"
     if not path.is_file():
         raise ValueError(f"missing or incomplete capture {path}. Start a fresh replay with a new RUN")
     record = json.loads(path.read_text())
-    if record["name"] != name or record["evidence"] != evidence(root, record["focused"]):
+    earlier=("pack_version" not in record and
+             record["evidence"]["summary"]["route"]["events"]==len(EARLIER_EVENTS))
+    if record["name"] != name or record["evidence"] != evidence(root, record["focused"],earlier=earlier):
         raise ValueError(f"capture changed after recording in {root}")
     if require_build and record["build"] != build_id(record["focused"]):
         raise ValueError("runtime, pack or EBOOT changed. Use this run as a baseline and capture a new RUN")
@@ -216,10 +244,10 @@ def capture(name, emulator, focused):
     identity = build_id(focused)
     if root.exists():
         raise ValueError(f"preserving {root}. Choose a fresh RUN")
-    if shutil.disk_usage(BUILD).free < (800 if focused else 64) * 1024**2:
+    if shutil.disk_usage(BUILD).free < (980 if focused else 235) * 1024**2:
         raise ValueError("insufficient disk space for new replay")
     root.mkdir(parents=True)
-    record = dict(name=name, created=timestamp(), focused=focused, build=identity,
+    record = dict(name=name, created=timestamp(), focused=focused, build=identity,pack_version="EP16",
                   commit=subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip(),
                   dirty=bool(subprocess.check_output(["git","status","--porcelain"])),
                   emulator_sha256=digest(Path(command)), profile=PROFILE)

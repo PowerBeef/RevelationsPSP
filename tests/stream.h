@@ -149,7 +149,39 @@ static void check_coverage_maps(Pack *p) {
 
 // Exercise the real placement table, all six adjacent pairs in both
 // directions and cancellation. Never write the local archive.
+static void check_inspection_pack(Pack *p) {
+    Inspection *panel=(Inspection *)((uint8_t *)p+p->inspection);
+    Inspection saved=*panel;
+    assert(panel->cover.object==0x1405 && panel->cover.count==1);
+    const Batch *grate=(const Batch *)(bytes(p)+panel->cover.offset);
+    assert(grate->nv==336 && grate->ni==502 && grate->w==256);
+    assert(page_span(p,grate->tex,256*256*2,6,PAGE_MAP));
+    assert(!page_span(p,grate->tex,256*256*2,0,PAGE_MAP));
+    panel->cover.yaw=0;
+    assert(!page_catalog(p));
+    *panel=saved;
+    panel->cover.offset=p->resident;
+    assert(!page_catalog(p));
+    *panel=saved;
+    memset(panel->line[1],'x',sizeof panel->line[1]);
+    assert(!page_catalog(p));
+    *panel=saved;
+    panel->line[0][0]=1;
+    assert(!page_catalog(p));
+    *panel=saved;
+    Clip *cue=(Clip *)((uint8_t *)p+p->effects)+SOUND_REPLY;
+    Clip valid=*cue;
+    cue->data=p->resident-16;
+    assert(!page_catalog(p));
+    *cue=valid;
+    cue->step=0;
+    assert(!page_catalog(p));
+    *cue=valid;
+    assert(page_catalog(p));
+}
+
 static void check_stream(Pack *p) {
+    check_inspection_pack(p);
     prepare_crc();
     assert(page_catalog(p));
     check_coverage_maps(p);
@@ -266,6 +298,14 @@ static void check_stream(Pack *p) {
     assert(swapped);
     assert(page_catalog(p));
     LightBank *bank=(LightBank *)((uint8_t *)p+world->lighting);
+    Point2 origin=bank->origin;
+    bank->origin.z=NAN;
+    assert(!page_catalog(p));
+    bank->origin=origin;
+    bank->origin.x=1000;
+    assert(!page_catalog(p));
+    bank->origin=origin;
+    assert(page_catalog(p));
     uint16_t *map=(uint16_t *)((uint8_t *)p+actor->batch[0].remap);
     BindVertex *verts=(BindVertex *)((uint8_t *)p+actor->batch[0].vertices);
     BindVertex held=verts[0];

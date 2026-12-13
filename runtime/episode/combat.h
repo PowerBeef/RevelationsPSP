@@ -3,9 +3,17 @@
 static const Point2 drain={-1.95f,137.77045f};
 static const Point2 lookout={-3.85f,137.7f};
 #include "grapple.h"
-enum { REVEAL_TICKS=60, SHOT_TICKS=19, BLADE_TICKS=22, BLADE_CHAIN=17, BLADE_CUE=6, BLADE_CONTACT=9,
+// 30 Hz adaptation of the grate cut and two voice onsets. Keep these
+// samples out of the winning-attempt clock and resume after the cut.
+enum { DRAIN_CALL=18, DRAIN_ANSWER=91, DRAIN_DIM=128, DRAIN_BLACK=166,
+       REVEAL_TICKS=174, SHOT_TICKS=19, BLADE_TICKS=22, BLADE_CHAIN=17, BLADE_CUE=6, BLADE_CONTACT=9,
        RELOAD_TICKS=51, HURT_TICKS=43,
        GRAB_REACH=20, SWIPE_REACH=30, SWIPE_RECOVERY=73, FLINCH_TICKS=13, FALL_TICKS=52 };
+static inline int inspection_line(unsigned elapsed) {
+    if (elapsed>=DRAIN_CALL && elapsed<DRAIN_CALL+59) return 0;
+    if (elapsed>=DRAIN_ANSWER && elapsed<DRAIN_DIM) return 1;
+    return -1;
+}
 static bool at_drain(const Game *g) {
     return g->pos.room==6 && g->stage==QUIET &&
         squared(g->pos.x-drain.x,g->pos.z-drain.z)<1.55f;

@@ -34,6 +34,7 @@ static inline float hatch_frame(Progress pos) {
     return camera_curve((3.4f-d)/1.95f)*camera_curve((facing-.32f)/.48f);
 }
 static inline float camera_fov(const Game *g,Camera view) {
+    if (g->stage==REVEAL) return 39;
     if (view.first_person) return 38;
     if (g->stage!=QUIET && g->stage!=CLEAR) return 48-9*view.tight;
     return g->pos.room==0?49-18*hatch_frame(g->pos):g->pos.room==4?52:49;
@@ -43,6 +44,14 @@ static inline float camera_fov(const Game *g,Camera view) {
 // the grapple. Sweep every alternative from the player, including at corners.
 static Camera camera(const Game *g,const Pack *p,float head,float foe) {
     Progress pos=g->pos;
+    if (g->stage==REVEAL) {
+        // Fill the top screen with the 1.2 m grate, looking from above
+        // the hinge. A slight tilt keeps the horizontal frustum defined.
+        const Prop *v=&inspection(p)->cover;
+        float x=v->x-.025f,z=v->z+.65f;
+        return (Camera){{x,v->y+1.553f,z+.226f},{x,v->y-.015f,z},
+                        {-.268f,0,-.963f},0,0,true};
+    }
     if (g->lock_focus && near_door(pos)==0) {
         const Prop *lock=(const Prop *)(bytes(p)+p->props)+6;
         Vec eye={pos.x,g->y+1.45f,pos.z};

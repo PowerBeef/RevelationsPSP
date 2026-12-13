@@ -35,18 +35,36 @@ class Replay(unittest.TestCase):
                 row = dict.fromkeys(parity.FIELDS, 0)
                 row.update(event=mark["event"], room=mark["room"], seconds=round(tick/30,4))
                 writer.writerow(row)
-                if mark["event"] == "inspect" or trace:
+                if mark["event"] == "grate" or trace:
                     trace.append(dict(row, frame=tick+5, tick=len(trace), vblanks=2))
         with (self.stick/"fight.csv").open("w",newline="") as f:
             writer = csv.DictWriter(f, list(trace[0]))
             writer.writeheader()
             writer.writerows(trace)
         (self.stick/"route.txt").write_text(
-            f"room 6 frames {len(marks)+4} done 1 saved 1 audio 1 samples 1024 peak_world_triangles 1")
+            f"room 6 frames {len(marks)+4} done 1 saved 1 audio 1 samples 10240 peak_world_triangles 1 "
+            "inspection_frames 4 audio_start 1024")
+        (self.stick/"audio.s16le").write_bytes(bytes(10240*4))
         for name in parity.EVENTS + replay.EXTRA:
             with (self.stick/(name+".raw")).open("wb") as frame:
                 frame.write(b"\x01")
                 frame.truncate(512*272*2)
+
+        with (self.stick/"inspection.bgr565").open("wb") as video:
+            for name in ("grate","call","reply","dim"):
+                video.write((self.stick/(name+".raw")).read_bytes())
+
+    def test_inspection_requires_matching_motion_and_audio(self):
+        self.route()
+        raw=self.stick/"call.raw"
+        original=raw.read_bytes()
+        raw.write_bytes(b"z"+original[1:])
+        with self.assertRaisesRegex(ValueError,"mismatch at call"):
+            replay.check_stick(self.stick)
+        raw.write_bytes(original)
+        (self.stick/"audio.s16le").write_bytes(bytes(4096))
+        with self.assertRaisesRegex(ValueError,"incomplete inspection"):
+            replay.check_stick(self.stick)
 
     def test_stick_profile_and_safe_names(self):
         for name in ("", "legacy", "Legacy", "..", "../take", "x/y", "a b", "x"*65):
@@ -85,7 +103,7 @@ class Replay(unittest.TestCase):
         pack = self.root/"Episode1/episode.bin"
         pack.parent.mkdir()
         data=bytearray(192)
-        data[:4]=b"EP15"
+        data[:4]=b"EP16"
         pack_into("<I",data,52,len(data))
         pack_into("<4I",data,64,128,64,1,96)
         pack_into("<6I",data,96,128,64,0,zlib.crc32(data[128:]),1,2)

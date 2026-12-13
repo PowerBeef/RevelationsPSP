@@ -41,6 +41,51 @@ def timeline():
 
 
 class Surfaces(unittest.TestCase):
+    def test_panel_order_requires_verified_galley_material(self):
+        note=dict(model="model/stage/s1/s100/scr01/Galley",policy="opaque",
+                  base="model/stage/s1/textures/s100_041_BM",key=0x51b00879)
+        wall=dict(note,base="model/stage/s1/textures/s100_037_BM",key=0xe1414176)
+        case=dict(note,key=0x7b8e9834)
+        decal=dict(note,policy="decal")
+        self.assertEqual(sorted([note,case,decal,wall],key=surfaces.surface_order),
+                         [wall,case,note,decal])
+        for field in ("base","model"):
+            self.assertEqual(surfaces.surface_order(dict(note,**{field:"other"})),1)
+
+    def test_room_vertices_preserve_attributes_and_world_positions(self):
+        for origin in episode.ORIGINS:
+            x,z=origin
+            data=pack("<ffI3f",.5,-1.,0x12345678,x+3.25,-.5,z-4.75)
+            local=episode.room_vertices(data*2,origin)
+            self.assertEqual(local,pack("<ffI3f",.5,-1.,0x12345678,3.25,-.5,-4.75)*2)
+
+    def test_seams_keep_geometry_winding_and_local_attributes(self):
+        def triangle(points,base=0):
+            return b"".join(pack("<ffIfff",x+base,z+base,0xff000000+round(40*x+60*z),
+                                 x,y,z) for x,y,z in points),[0,1,2]
+        floor=triangle([(0,0,0),(2,0,0),(0,0,2)])
+        wall=triangle([(1,0,0),(0,0,0),(0,1,0)],10)
+        side=triangle([(0,0,.5),(0,0,1.5),(0,1,.5)],20)
+        parallel=triangle([(.5,.001,0),(1.5,.001,0),(.5,1,0)])
+        diagonal=triangle([(1,0,1),(2,0,0),(1,1,1)])
+        source=[floor,wall,side,parallel,diagonal]
+        aligned=episode.align_seams(source)
+        self.assertEqual(aligned[1:],source[1:])
+        data,idx=aligned[0]
+        self.assertEqual(len(idx),12)
+        vertices=[read("<ffIfff",data,i) for i in range(0,len(data),24)]
+        self.assertEqual({v[3:] for v in vertices[3:]},{(1,0,0),(0,0,.5),(0,0,1.5)})
+        for u,v,color,x,y,z in vertices:
+            self.assertEqual((u,v,color),(x,z,0xff000000+40*x+60*z))
+        area=0
+        for j in range(0,len(idx),3):
+            a,b,c=(vertices[k] for k in idx[j:j+3])
+            twice=(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1])
+            self.assertGreater(twice,0)
+            area+=twice
+        self.assertEqual(area,4)
+        self.assertEqual(episode.align_seams(aligned),aligned)
+
     def test_coverage_is_per_material_and_exact_path(self):
         path="model/stage/s1/textures/s100_006_BM"
         self.assertEqual(surfaces.coverage(path,0x4499102c),"decal")

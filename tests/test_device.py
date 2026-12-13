@@ -51,6 +51,22 @@ class Kit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"changed"):
             device.verify("trial")
 
+    def test_story_kit_identifies_each_local_movie(self):
+        self.docs.update(version=4,movies={})
+        for stem,clip,_,_ in device.story.ROUTE:
+            movie=device.application(self.root,"Episode1").with_name(stem+".RVM")
+            movie.write_bytes(stem.encode())
+            self.docs["movies"][stem]=dict(id=clip,sha256=replay.digest(movie),bytes=len(stem))
+        (self.root/"identity.json").write_text(json.dumps(self.docs))
+        self.assertEqual(device.verify("trial"),self.docs)
+        movie.write_bytes(b"x"*len(stem))
+        with self.assertRaisesRegex(ValueError,"changed or missing"):
+            device.verify("trial")
+        del self.docs["movies"]["ENDING"]
+        (self.root/"identity.json").write_text(json.dumps(self.docs))
+        with self.assertRaisesRegex(ValueError,"incomplete movie"):
+            device.verify("trial")
+
     def test_older_kits_remain_verifiable(self):
         self.docs["version"]=2
         self.docs["builds"].pop("profile-matte")

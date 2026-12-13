@@ -1,5 +1,5 @@
 #pragma once
-// EP15. Source units are converted once. Each room has at most twelve
+// EP16. Source units are converted once. Each room has at most twelve
 // analytical lights, so this pass evaluates them once per actor, not vertex.
 typedef struct { unsigned tick; Vec color; } ColorKey;
 typedef struct {
@@ -10,7 +10,9 @@ typedef struct {
     Vec rgb;
     unsigned type,keys,count;
 } Lamp;
-typedef struct { unsigned count,environment,reserved[2]; Lamp lamps[]; } LightBank;
+// Only the submitted geometry is room-relative. Lighting, obstacles,
+// saved positions and navigation all stay in stage space.
+typedef struct { unsigned count,environment; Point2 origin; Lamp lamps[]; } LightBank;
 typedef struct {
     float start,end,density;
     unsigned fog;
@@ -23,9 +25,9 @@ typedef struct {
     float spot_start,spot_end,point_start,point_end,cone,spread;
     unsigned spot,point,flash,volume,key_color,bloom;
 } Environment;
-_Static_assert(sizeof(Grade)==32 && sizeof(Environment)==160,"EP15 zone layout");
+_Static_assert(sizeof(Grade)==32 && sizeof(Environment)==160,"EP16 zone layout");
 typedef struct { Vec dir; unsigned r,g,b; } ActorLight;
-_Static_assert(sizeof(Lamp)==64 && sizeof(ColorKey)==16 && sizeof(LightBank)==16,"EP15 light layout");
+_Static_assert(sizeof(Lamp)==64 && sizeof(ColorKey)==16 && sizeof(LightBank)==16,"EP16 light layout");
 
 static inline const LightBank *light_bank(const Pack *p,const Scene *s) {
     return (const LightBank *)(bytes(p)+s->lighting);
@@ -44,6 +46,7 @@ static inline bool light_bank_valid(const Pack *p,const Scene *s) {
     if (s->lighting<sizeof(Pack) || (s->lighting&15) || s->lighting>p->resident-sizeof(LightBank))
         return false;
     const LightBank *bank=light_bank(p,s);
+    if (!(fabsf(bank->origin.x)<=24 && bank->origin.z>=96 && bank->origin.z<=192)) return false;
     if (bank->environment<sizeof(Pack) || (bank->environment&15) ||
         bank->environment>p->resident-sizeof(Environment)) return false;
     const Environment *e=environment(p,s);

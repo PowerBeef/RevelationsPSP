@@ -19,6 +19,16 @@ static void check_boxes(void) {
     assert(visibility(&a,&high)==HIDDEN_CELL);
     a=view_volume((Vec){0,0,0},(Vec){0,0,-1},(Vec){1,0,0},45,.11f,58);
     assert(visibility(&a,&high)==VISIBLE_CELL);
+    ViewVolume moved=view_volume((Vec){-12,0,148},(Vec){-12,0,147},(Vec){1,0,0},45,.11f,58);
+    ViewVolume local=room_volume(moved,(Point2){-12,148});
+    for (int j=0;j<10;j++) {
+        Plane p=j<6?a.planes[j]:a.guard[j-6];
+        Plane q=j<6?local.planes[j]:local.guard[j-6];
+        assert(fabsf(p.bias-q.bias)<.0001f);
+        assert(!memcmp(&p.normal,&q.normal,sizeof p.normal));
+    }
+    assert(visibility(&local,&high)==VISIBLE_CELL);
+    assert(visibility(&local,&inside)==RANGE_CELL);
 }
 
 static void check_split(void) {

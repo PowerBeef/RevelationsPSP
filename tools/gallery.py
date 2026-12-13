@@ -1,6 +1,7 @@
 """Render non-timed art fixtures on a clean disposable stick."""
 import argparse
 from array import array
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -20,7 +21,8 @@ VIEWS = ("deck pause map walk run back sidestepL sidestepR left right focus drop
          [f"route{i:04}" for i in range(456,479) if i in (464,470) or not i%3]+
          [f"fan{tick:03}" for tick in (0,3,13,238,239,240)]+
          ("intro rail stairs crates lock landing fabric nearFan rowFans passage store lower dining "
-          "zoneBefore zoneEdge zoneAfter galley").split())
+          "zoneBefore zoneEdge zoneAfter galley checkDrain grate call reply dim").split()+
+         [f"aim{i:02}" for i in range(54)])
 
 
 def captured_views(folder):
@@ -31,6 +33,10 @@ def captured_views(folder):
     if proof.is_file():
         data=json.loads(proof.read_text())
         profile=(folder/"settings.json").is_file()
+        n=data.get("required_views")
+        if (profile and "profile" in data and n in (170,175) and
+                list(data.get("frames",{}))==VIEWS[:n]):
+            return VIEWS[:n]
         earlier=147 if profile else 137
         # New runs explicitly record their required count, even if a
         # capture was interrupted just after the earlier set of frames.
@@ -68,6 +74,83 @@ def check_fans(stick,coverage):
                 raise ValueError(f"unexpected fan motion in shaft {n} at {tick}")
 
 
+def aim_stability(frames):
+    """Count single-frame surface reversals during the uninterrupted aim cut."""
+    # One ID per mesh. A B A in three frames at a pixel catches the rear
+    # surface briefly replacing a nearer one. Allow moving edges and alpha
+    # tests. Omit the last three views, which intentionally cut to shoulder.
+    def region(frame,x,y,w,h):
+        return array("H",(pixel for j in range(y,y+h)
+                          for pixel in frame[480*j+x:480*j+x+w]))
+
+    bounds=((70,67,42,78),(275,65,140,75))
+    def reversals(a,b,c):
+        return sum(x==z and x!=y for x,y,z in zip(a,b,c,strict=True))
+
+    counts=[]
+    changes=[]
+    last=prior=None
+    for frame in frames:
+        if len(frame)!=480*272:
+            raise ValueError("invalid aim dimensions")
+        parts=[region(frame,*box) for box in bounds]+[frame]
+        counts.append(Counter(parts[0]))
+        if prior is not None:
+            changes.append([reversals(*triple) for triple in zip(prior,last,parts,strict=True)])
+        prior,last=last,parts
+    if len(counts)!=51:
+        raise ValueError("incomplete galley aim sequence")
+    # Only the refrigerator and the note occupy the first rectangle.
+    # The note can disappear even on frame zero. Identify the smaller
+    # surface over the whole clip, independent of batch order and IDs.
+    surfaces=sum(counts,Counter())
+    if len(surfaces)!=2 or 0 in surfaces:
+        raise ValueError("missing refrigerator note or changed framing")
+    note=min(surfaces,key=surfaces.get)
+    counts=[row[note] for row in counts]
+    totals=[sum(r) for r in zip(*changes)]
+    peaks=[max(r) for r in zip(*changes)]
+    return dict(note_pixels=[min(counts),max(counts)],reversals=totals,peak=peaks)
+
+
+def check_aim(stick):
+    report=aim_stability(colors(stick/f"aim{i:02}.raw") for i in range(51))
+    low,high=report["note_pixels"]
+    if low<240 or high>370:
+        raise ValueError(f"galley note coverage changed {report}")
+    # A stable edge may toggle by a pixel as the target moves. Fail both
+    # repeated shimmer and a single large excursion, even with culling off.
+    for metric,limits in (("reversals",(64,300,2400)),("peak",(16,48,160))):
+        if any(n>m for n,m in zip(report[metric],limits,strict=True)):
+            raise ValueError(f"galley aim flicker {report}")
+    return report
+
+
+def triangle_counts(path,views,full):
+    """Convert the submitted triangle count back to its pre-clip total."""
+    rows={}
+    for line in path.read_text().splitlines():
+        name,*values=line.split()
+        total,sent,removed,generated=map(int,values)
+        retained=sent-generated+removed
+        if (name in rows or not 0<retained<=total or not 0<=removed<=generated<=sent
+                or removed>retained or (full and retained!=total)):
+            raise ValueError(f"unexpected triangle coverage in {name}")
+        rows[name]=(total,retained,removed,generated)
+    if set(rows)!=set(views) or (not full and all(t==r for t,r,_,_ in rows.values())):
+        raise ValueError("incomplete gallery or no visibility rejection")
+    return rows
+
+
+def match_triangles(a,b,views):
+    optimized=triangle_counts(a,views,False)
+    reference=triangle_counts(b,views,True)
+    for view,(total,retained,removed,generated) in optimized.items():
+        if reference[view]!=(total,total,removed,generated):
+            raise ValueError(f"different source or clipping in {view}")
+    return sum(row[1] for row in optimized.values()),sum(row[1] for row in reference.values())
+
+
 def evidence(folder):
     fields=(folder/"identity.txt").read_text().split()
     if (len(fields)!=6 or fields[4] not in ("software","accelerated") or
@@ -89,6 +172,10 @@ def evidence(folder):
         proof["surfaces"]=replay.digest(path)
         observed=set()
     views=captured_views(folder)
+    geometry=folder/"stick/geometry.txt"
+    if geometry.is_file():
+        triangle_counts(geometry,views,fields[0].endswith("-full"))
+        proof["geometry"]=replay.digest(geometry)
     if len(views)>147:
         proof["required_views"]=len(views)
     for view in views:
@@ -132,6 +219,12 @@ def compare(optimized,full):
             keys[0][1]==keys[1][1] or tables[0]!=tables[1] or profiles[0]!=profiles[1] or
             keys[0][2:]!=keys[1][2:] or views[0]!=views[1]):
         raise ValueError("compare matching optimized and full-world builds")
+    geometry=[folder/"stick/geometry.txt" for folder in folders]
+    if any(path.is_file() for path in geometry):
+        if not all(path.is_file() for path in geometry):
+            raise ValueError("missing geometry reference")
+        visible,total=match_triangles(*geometry,views[0])
+        print(f"Submitted {visible:,} of {total:,} source triangles, full reference verified")
     failures={}
     maximum=[0]*3
     for view in views[0]:
@@ -149,6 +242,8 @@ def compare(optimized,full):
         raise ValueError(f"{sum(failures.values())} of {len(views[0])*480*272} visible pixels "
                          f"differ in {len(failures)} views, largest RGB565 steps {maximum}. "
                          f"First differences {list(failures.items())[:6]}")
+    if keys[0][0]=="gallery-ids" and "aim53" in views[0]:
+        print("Galley aim, 51 frames",check_aim(folders[0]/"stick"))
     print(len(views[0]),"matched native fixtures with and without cell rejection")
 
 
@@ -179,6 +274,8 @@ def generate(name,emulator,mode='gallery',accelerated=False):
     # Convert the ordered raw sequence with one decoder. Only visible pixels
     # are exported. Keep the original pitch and buffers for exact comparisons.
     proof=evidence(root)
+    if "geometry" not in proof:
+        raise ValueError("missing triangle counts in new capture")
     args=["ffmpeg","-v","error","-f","rawvideo","-s","512x272","-pix_fmt","bgr565le",
           "-i","pipe:0","-vf","crop=480:272:0:0","-start_number","1",root/"still-%03d.png"]
     with subprocess.Popen(args,stdin=subprocess.PIPE) as batch:

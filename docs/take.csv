@@ -10,7 +10,11 @@ store,3,95,315.34,6,15,Storeroom
 lower,4,111,385.65,6,15,Lower passage landing
 dining,5,144,575.17,6,15,Dining room entry
 galley,6,153,625.27,6,15,Galley entry
-inspect,6,164,681.80,6,15,Partner is waiting by the drain. The next screenshot shows the inspection.
+inspect,6,164,681.80,6,15,Interaction prompt before the cut. The player can still move. Compare the prompt phase independently of heading.
+grate,6,,686.38,6,15,First stable view looking down through the grate. Before either subtitle.
+call,6,165,687.09,6,15,First speaker. Glint behind the bars. Use only as a visual match.
+reply,6,,689.72,6,15,Partner response with the grate still closed.
+dim,6,166,691.16,6,15,Fade during the transition to the movie. The emulator cadence excludes this window from timing.
 ooze,6,177,757.17,6,15,First fight with the saving indicator. Frozen counters preclude a timing comparison.
 fire,6,,1138.27,5,15,Winning retry. View after the first decrement during the fade. Timing uses the HUD edge.
 fire2,6,,1138.52,4,15,Second decrement on the winning retry

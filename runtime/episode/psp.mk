@@ -5,6 +5,13 @@ SRC = ../../runtime/episode
 PSP_OPT ?= -O3 -fno-math-errno
 CFLAGS = $(PSP_OPT) -G0 -Wall -Wextra -Werror -std=gnu11
 LIBS = -lpspgum -lpspgu -lpsppower -lpspaudio -lm
+ifeq ($(CAPTURE)$(PROFILE),)
+LIBS += -lpspjpeg
+CFLAGS += -DEPISODE_FILMS
+endif
+ifeq ($(STORY_TEST),1)
+CFLAGS += -DSTORY_TEST
+endif
 BUILD_PRX = 1
 PSP_LARGE_MEMORY = 0
 PSP_EBOOT_PSAR = ../Episode1/rooms.bin

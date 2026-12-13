@@ -15,26 +15,34 @@ typedef struct {
     Batch batch[];
 } Scene;
 typedef struct { char magic[4]; unsigned rooms[7], actor, partner, enemy, audio, samples, size, effects, props,
-    resident, arena, pages, directory, lettering, lock_clip, fans, reserved; } Pack;
+    resident, arena, pages, directory, lettering, lock_clip, fans, inspection; } Pack;
 typedef struct { uint8_t x,y,w,advance; } Glyph;
 typedef struct { Glyph glyphs[96]; uint32_t colors[16]; uint8_t sheet[16384]; } Typeface;
 _Static_assert(sizeof(Typeface)==16832 && offsetof(Typeface,sheet)%16==0,"T4 interface atlas");
 typedef struct { unsigned object,portal,offset,count; float x,y,z,yaw; } Prop;
-_Static_assert(sizeof(Pack)==96 && sizeof(Prop)==32,"EP15 portal layout");
-_Static_assert(sizeof(Batch)==44 && sizeof(Bounds)==24,"EP15 cell layout");
+typedef struct { Prop cover; char line[2][48]; } Inspection;
+_Static_assert(sizeof(Inspection)==128,"EP16 inspection layout");
+enum {
+#define CUE(symbol,name,peak) SOUND_##symbol,
+#include "sounds.inc"
+#undef CUE
+    SOUND_COUNT
+};
+typedef struct { unsigned data,count,step; } Clip;
+_Static_assert(sizeof(Pack)==96 && sizeof(Prop)==32,"EP16 portal layout");
+_Static_assert(sizeof(Batch)==44 && sizeof(Bounds)==24,"EP16 cell layout");
 typedef struct { Vec position; float radians; } Rotor;
 typedef struct {
     unsigned count,duration,room,reserved;
     Rotor rotors[3];
     Batch batch;
 } FanBank;
-_Static_assert(sizeof(FanBank)==108 && offsetof(FanBank,batch)==64,"EP15 fan layout");
+_Static_assert(sizeof(FanBank)==108 && offsetof(FanBank,batch)==64,"EP16 fan layout");
 static inline float fan_angle(const FanBank *bank,unsigned i,unsigned tick) {
     return bank->rotors[i].radians*(tick%bank->duration)/(bank->duration-1);
 }
 typedef struct { Vec a, b, c; } Floor;
 typedef struct { float x, z, x2, z2, bottom, top; } Wall;
-typedef struct { float x, z; } Point2;
 typedef struct { float x, z, yaw; unsigned room, done; } Progress;
 enum { QUIET, REVEAL, PURSUE, WINDUP, CATCHING, GRABBED, RELEASING, RECOVER,
        STAGGER, FALL, CLEAR, DYING, LOST };
@@ -56,7 +64,7 @@ typedef struct {
     bool running, aimed, fired, assisted, damaged;
 
     float y, stride, motion, backstep;
-    unsigned fade, target, tick, arrived, saved, failed, release, read_error;
+    unsigned fade, target, tick, arrived, saved, failed, release, read_error, movie_error;
     bool paused, map, step, door, save, lock_focus;
 } Game;
 typedef struct {
@@ -68,6 +76,9 @@ typedef struct {
 } Command;
 
 static const unsigned char *bytes(const Pack *p) { return (const unsigned char *)p; }
+static inline const Inspection *inspection(const Pack *p) {
+    return (const Inspection *)(bytes(p)+p->inspection);
+}
 static const Scene *area(const Pack *p, unsigned room) {
     return (const Scene *)(bytes(p)+p->rooms[room]);
 }
@@ -230,6 +241,7 @@ static void advance(Game *g, const Pack *p, Command cmd) {
     if (g->map) return;
     if (g->saved) --g->saved;
     if (g->read_error) --g->read_error;
+    if (g->movie_error) --g->movie_error;
     if (g->failed) --g->failed;
     ++g->tick;
     if (g->stage==LOST || g->stage==DYING) {

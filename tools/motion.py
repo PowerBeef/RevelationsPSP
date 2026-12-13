@@ -235,7 +235,7 @@ PAIR=255
 
 
 def joints_at(data,offset=0,bones=32):
-    """Validate the EP15 pair/quad layout and return the active palette."""
+    """Validate the EP16 pair/quad layout and return the active palette."""
     a,b,c,d=read("4B",data,offset+12)
     if max(a,b)>=bones:
         raise ValueError("invalid actor palette")

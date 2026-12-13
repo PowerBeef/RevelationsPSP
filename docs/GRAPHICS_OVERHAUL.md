@@ -2,7 +2,7 @@
 
 **EP04 baseline and design record · 12 December 2026**
 
-The [EP15 implementation report](IMPLEMENTATION.md) supersedes the present-tense descriptions, file layout, reproduction commands and proposed work below. Use it for today's measurements, remaining limitations and physical tests. The original hypotheses and budgets stay here so the improvements can be checked against the same starting point.
+The [EP16 implementation report](IMPLEMENTATION.md) supersedes the present-tense descriptions, file layout, reproduction commands and proposed work below. Use it for today's measurements, remaining limitations and physical tests. The original hypotheses and budgets stay here so the improvements can be checked against the same starting point.
 
 Make the chained deck hatch the first acceptance scene. It can demonstrate correct assets, lighting, depth, contact, transitions and save behavior in one place. Then tackle the lower passage for geometry stability and the galley for character quality. Keep the PSP-1000, 480 × 272 output, 30 Hz gameplay and existing saves throughout.
 

@@ -1,6 +1,6 @@
 # PSP hardware and developer guide for Episode 1
 
-Research cut · 12 December 2026 · [EP15 implementation and tests](IMPLEMENTATION.md) · [Graphics overhaul and verification plan](GRAPHICS_OVERHAUL.md) · [Project overview](../README.md)
+Research cut · 12 December 2026 · [EP16 implementation and tests](IMPLEMENTATION.md) · [Graphics overhaul and verification plan](GRAPHICS_OVERHAUL.md) · [Project overview](../README.md)
 
 This guide records the design research. Examples describing the old renderer and costs use the EP04 baseline. The [implementation report](IMPLEMENTATION.md) tracks which alternatives shipped in the local prototype, what was measured in PPSSPP and which console tests are still outstanding.
 

@@ -26,7 +26,22 @@ The complete recording runs 20 minutes 17 seconds from the menus through the fir
 | 19:02–19:23 | Two successful escapes with an intervening swipe. | Tap Cross repeatedly. |
 | 19:31.79–19:38.52 | A delayed third effort succeeds after a visibly longer struggle. | Allow a second opportunity after the short window closes. |
 | 19:46–19:51 | Parker aims from the far side while Jill fights at close range. The enemy collapses. | Reposition for sight lines. Support damage and the nonlethal cap are provisional. |
-| 20:04 | Post-fight scene with Parker and Jill. | The prototype ends with a completion banner and checkpoint. |
+| 20:04 | Post-fight scene with Parker and Jill. | Victory saves first. The optional ending movie plays before the completion banner. |
+
+## Drain inspection and movies
+
+The [landmarks](take.csv) distinguish the interaction prompt before input (native 164), a settled view down through the bars, the first line (native 165), the reply and the fade (native 166). In the local take the overhead shot begins near 686.32 s and darkens to black around 691.88 s. The first line matches the recorded sound near 686.915 s and the reply near 689.346 s. The two voices use the script's English voice IDs. [MADP decoding](../tools/madp.py) reads the version 4 predictor coefficients at byte 44. With the corrected offset, the first 100 ms correlate at about 0.95 and 0.98 against the take.
+
+The 97% speed reading around the first line and the drop to 22 App FPS during the fade rule out a precise duration claim for the sequence. The PSP adaptation begins the lines at ticks 18 and 91, starts fading at 128, reaches black at 166 and hands off after 174. The focused retry bypasses this sequence. Neither the inspection nor the movie is part of the seven HUD timing tests.
+
+`make story-reference RUN=sync-01` uses [the movie comparison](../tools/story_reference.py) and writes `build/movie-reference/sync-01/review.json`. It locates distinct audio matches in the local Azahar capture, then compares moving frames from both source eyes with the top screen. The audio match needs a correlation of at least 0.65 and a margin of 0.10 over the next candidate. Require a continuous qualified clock from each nearby audio anchor to the corresponding picture. Gaps, static frames and ambiguous matches provide no timing evidence.
+
+| Reference excerpt | Eligible moving pairs | Odd eye selected | Median picture offset after audio | Applied lead |
+| --- | ---: | ---: | ---: | ---: |
+| Galley | 17 | 17 | 70.90 ms | 2 ticks |
+| Aftermath | 16 | 16 | 58.15 ms | 2 ticks |
+
+The PSP starts these pictures two ticks after sound begins, about 66.7 ms. This measures local phase in the available footage. It cannot establish drift across the entire movie, especially through the stale counters. The intro and the three stress fixtures use zero lead provisionally. Track order, translation, eye choice and timing need separate checks before extending the conversion to other movies or languages.
 
 ## Grab inputs
 
@@ -75,7 +90,7 @@ There were 40 candidate close-attack sounds and 40 PSP swing cues. For the 34 co
 
 ### Graphics controls
 
-The [native gallery](IMPLEMENTATION.md#visual-regression) adds fixed poses, the 41-sample lock release, two-way portal approaches, animated fan phases and a continuous lower-passage sweep. It runs independently of the reviewed 31 Azahar pairs. Use its color and surface-ID controls to detect missing geometry. Compare real play in motion for camera transitions, lighting changes and timing. The [graphics report](../tools/graphics_review.py) retains separate display and comparison views.
+The [native gallery](IMPLEMENTATION.md#visual-regression) adds fixed poses, the 41-sample lock release, two-way portal approaches, animated fan phases and a continuous lower-passage sweep, the inspection and 54 consecutive galley aim poses. It runs independently of the reviewed 35 Azahar pairs. The [aim check](IMPLEMENTATION.md#galley-aim) counts short surface reversals over the 51 uninterrupted first-person views. Use its color and surface-ID controls to detect missing geometry. Compare real play in motion for camera transitions, lighting changes and timing. The [graphics report](../tools/graphics_review.py) retains separate display and comparison views.
 
 ## Reproduce the report
 
@@ -89,11 +104,11 @@ make replay-check RUN=galley-control
 make review RUN=galley-control
 ```
 
-1. `make replay-fight` builds the playable EBOOT and both capture EBOOTs, then runs the route and focused replay in sequence. Use `make replay` for a route-only check. [The runner](../tools/replay.py) verifies distinct EBOOTs containing the same current EP15 resident data and room archive before launch. It creates fresh `PSP/SYSTEM/ppsspp.ini` files in separate `build/runs/<name>` sticks. The profiles select PSP-1000, software rendering, 1× resolution, no frame skipping, no external textures and no autoload. Playback volume is zero in these test profiles. The game mixer and focused PCM capture remain active. No personal settings or saves are copied.
+1. `make replay-fight` builds the playable EBOOT and both capture EBOOTs, then runs the route and focused replay in sequence. Use `make replay` for a route-only check. [The runner](../tools/replay.py) verifies distinct EBOOTs containing the same current EP16 resident data and room archive before launch. It creates fresh `PSP/SYSTEM/ppsspp.ini` files in separate `build/runs/<name>` sticks. The profiles select PSP-1000, software rendering, 1× resolution, no frame skipping, no external textures and no autoload. Playback volume is zero in these test profiles. The game mixer and focused PCM capture remain active. No personal settings or saves are copied.
 2. Read `capture.json` after PPSSPP exits. `replay-check` verifies the files and traces against the recorded hashes without launching the emulator. The route ends in room 6 with successful completion, save reload, audio and a positive sample count. The full route brings nine rounds into the fight. The focused retry starts with six. A valid focused recording also has a held-input failure and a winning trace. Leave the raw capture untouched.
 3. [The review command](../tools/review.py) checks capture and build identity, verifies the reviewed CTM and video hashes, reconstructs timing and reference images, and compares regenerated press sequences with the two shared fixtures. It writes all analysis into a **new** `build/reviews/<id>` directory. The original take remains unchanged. Open `review.md` for links, measurements and the manual checklist. A successful automated review ends with `review.json`.
-4. A focused review validates frame continuity, strike contacts, support clearance, retry inventory, audio length and event images. It checks the failed prompt separately, encodes the videos and verifies their frame counts, audio durations and agreement with full-route event ticks. Open `encounter/comparison.mp4`, `missed.mp4` and `psp.mp4` in that review. The side-by-side uses the PSP mixer audio. Examine the original recording separately for 3DS audio.
-5. Expect 31 pairs (13 native PNGs and 18 video crops) and seven HUD checks. Compare the host probe and route on frame count, peak world triangles, and room, HP and ammo at each event. Inspect the result by eye. The drain pair crosses the interaction and needs a new phase-aligned view before use in a visual score.
+4. A focused review validates frame continuity, strike contacts, support clearance, retry inventory, audio length and event images. It checks the failed prompt separately, encodes the videos and verifies their frame counts, audio durations and agreement with full-route event ticks. Open `inspection.mp4`, `encounter/comparison.mp4`, `missed.mp4` and `psp.mp4` in that review. The side-by-side uses the PSP mixer audio. Examine the original recording separately for 3DS audio.
+5. Expect 35 pairs (15 native PNGs and 20 video crops) and seven HUD checks. Compare the host probe and route on frame count, peak world triangles, and room, HP and ammo at each event. Inspect the result by eye. For the drain, compare each phase independently. EP15 used a post-input image for `inspect`. Only 30 of its 31 original reference views are shared with EP16.
 
 ### Existing captures and individual tools
 

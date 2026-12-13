@@ -64,6 +64,7 @@ static void walk_component(const Pack *p,unsigned room,WalkGrid *m,float step) {
 static unsigned walk_obstacles(const Pack *p,unsigned room,const WalkGrid *m,bool verbose) {
     const Scene *s=area(p,room);
     const float padding=.12f;
+    Point2 origin=light_bank(p,s)->origin;
     unsigned conflicts=0;
     for (unsigned i=0;i<s->count;i++) {
         const Batch *b=&s->batch[i];
@@ -73,6 +74,11 @@ static unsigned walk_obstacles(const Pack *p,unsigned room,const WalkGrid *m,boo
         const uint16_t *idx=(const uint16_t *)(bytes(p)+b->indices)+b->first;
         for (unsigned j=0;j<b->ni;j+=3) {
             Vec a=v[idx[j]].point,b1=v[idx[j+1]].point,c=v[idx[j+2]].point;
+            // Compare against world-space navigation independently of the
+            // renderer. The wall-free control must still detect crossings.
+            a.x+=origin.x;  a.z+=origin.z;
+            b1.x+=origin.x; b1.z+=origin.z;
+            c.x+=origin.x;  c.z+=origin.z;
             Vec normal=cross3(sub(b1,a),sub(c,a));
             float wall=sqrtf(squared(normal.x,normal.z));
             if (wall<.000001f || fabsf(normal.y)>.7f*wall) continue;

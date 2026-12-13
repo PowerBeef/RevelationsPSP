@@ -1,13 +1,14 @@
 """Build the Episode 1 route from the supplied US card's stage and player data."""
 from motion import BANKS, rig, bind_vertices, attachment, compact, shade_links
 from pathlib import Path
-from struct import pack, pack_into, unpack_from as read
+from struct import iter_unpack, pack, pack_into, unpack_from as read
 from math import floor
 import csv
 import json
 import props
 import surfaces
 import illumination
+import madp
 import lettering
 import pages
 import palette
@@ -19,6 +20,19 @@ from cook import materials, texture, swizzle_t4, mip as mip_header
 
 ROOMS = (("Sky", "Kanpan", "Kanpan2"), ("Souko1", "Souko1_oku"), ("SkyRouka","Rouka1"),
          ("Souko2",), ("Rouka2",), ("Shokudo","Jihanki"), ("Galley",))
+# Rendering origins in metres, snapped near each room's centre. Keep the
+# original coordinates for gameplay, baked light sampling and cell grouping.
+ORIGINS=((0,180),(0,160),(-12,148),(-16,136),(-12,116),(0,120),(0,136))
+
+
+def room_vertices(data,origin):
+    local=bytearray(data)
+    for pos in range(12,len(data),24):
+        x,y,z=read("<3f",data,pos)
+        pack_into("<3f",local,pos,x-origin[0],y,z-origin[1])
+    return local
+
+
 # Retain the compact body as an independent fallback. The high-detail
 # torso (3) meets group 2 along 59 points and group 4 along 30. Groups 6
 # and 7 overlap, so select one head. Scalp and cutout strands are shared.
@@ -79,7 +93,12 @@ def load(fp):
                     raise ValueError(f"ambiguous actor resource {key}")
                 assets[key]=data
         if f.ext==".mca" and Path(f.name).stem in CUES:
-            assets[Path(f.name).stem,"MCA"]=f.read(fp)
+            key=Path(f.name).stem
+            if key.startswith("1_11_") and f.name!=f"sound/stream/voice/ENG/11/{key}.mca":
+                continue
+            if (key,"MCA") in assets:
+                raise ValueError(f"duplicate audio cue {key}")
+            assets[key,"MCA"]=f.read(fp)
         if f.name.endswith("/om1000_mvt_irondoor_open.mca"):
             assets["door", "MCA"] = f.read(fp)
     return assets
@@ -282,6 +301,89 @@ def subdivide(data, indices, max_edge, shaft=False, coords=None):
     return b"".join(pack("<ffIfff", *v) for v in vertices), result
 
 
+def align_seams(meshes):
+    """Conform axis-aligned seams after the material groups were subdivided.
+
+    Two collinear edges with different end points can round to different
+    screen pixels at an oblique angle. Split at the union of exact source
+    positions. Each side keeps its own texture and baked light gradients.
+    """
+    def line(a,b):
+        if a[3]==b[3] and a[4]==b[4] and a[5]!=b[5]:
+            return 5,a[3],a[4]
+        if a[3]==b[3] and a[5]==b[5] and a[4]!=b[4]:
+            return 4,a[3],a[5]
+        if a[4]==b[4] and a[5]==b[5] and a[3]!=b[3]:
+            return 3,a[4],a[5]
+        return None
+
+    points={}
+    shared=set()
+    decoded=[]
+    for data,idx in meshes:
+        vertices=list(iter_unpack("<ffIfff",data))
+        decoded.append((vertices,idx))
+        here={}
+        for i in range(0,len(idx),3):
+            a,b,c=(vertices[j] for j in idx[i:i+3])
+            for u,v in ((a,b),(b,c),(c,a)):
+                key=line(u,v)
+                if key:
+                    here.setdefault(key,set()).update((u[key[0]],v[key[0]]))
+        for key,values in here.items():
+            if key in points:
+                shared.add(key)
+            points.setdefault(key,set()).update(values)
+    knots={k:sorted(points[k]) for k in shared}
+    result=[]
+    for vertices,idx in decoded:
+        inserted={}
+        triangles=[]
+        for i in range(0,len(idx),3):
+            a,b,c=idx[i:i+3]
+            parts=[(a,b,c)]
+            for start,end in ((a,b),(b,c),(c,a)):
+                u,v=vertices[start],vertices[end]
+                key=line(u,v)
+                if key not in knots:
+                    continue
+                d=key[0]
+                low,high=sorted((u[d],v[d]))
+                marks=[x for x in knots[key] if low<x<high]
+                if not marks:
+                    continue
+                if u[d]>v[d]:
+                    marks.reverse()
+                # The original oriented edge belongs to exactly one of
+                # the children, even when a second edge also needs a cut.
+                n=next(n for n,t in enumerate(parts) if start in t and end in t)
+                tri=parts.pop(n)
+                opposite=tri[(tri.index(start)+2)%3]
+                prev=start
+                for x in marks:
+                    token=min(start,end),max(start,end),x
+                    if token not in inserted:
+                        t=(x-u[d])/(v[d]-u[d])
+                        p=list(u)
+                        p[d]=x
+                        for j in (0,1):
+                            p[j]=u[j]+(v[j]-u[j])*t
+                        p[2]=sum(round((1-t)*(u[2]>>j&255)+t*(v[2]>>j&255))<<j
+                                 for j in range(0,32,8))
+                        inserted[token]=len(vertices)
+                        vertices.append(p)
+                    point=inserted[token]
+                    parts.append((prev,point,opposite))
+                    prev=point
+                parts.append((prev,end,opposite))
+            for tri in parts:
+                triangles.extend(tri)
+        if len(vertices)>65535:
+            raise ValueError("stitched mesh exceeds GE index range")
+        result.append((b"".join(pack("<ffIfff",*v) for v in vertices),triangles))
+    return result
+
+
 def texel(x,y,width):
     """Byte address of a 565 texel in the PSP's 8 by 8 swizzled tiles."""
     return ((y//8)*width*8+(x//8)*64+(y%8)*8+x%8)*2
@@ -323,26 +425,8 @@ def actor_texture(assets,path,limit,cutout,mip):
 
 
 def mono_pcm(data):
-    # This mono MADP v4 clip stores 8 predictor pairs and DSP ADPCM frames.
-    count, rate = read("<II", data, 12)
-    if data[:9] != b"MADP\4\0\0\0\1" or not 4000<=rate<=44100:
-        raise ValueError("expected mono MADP v4")
-    start = read("<I", data, 28)[0]
-    coeffs = read("<16h", data, 52)
-    out = [0, 0]
-    for p in range(start, len(data)-7, 8):
-        pred, exp = divmod(data[p], 16)
-        if pred>=8:
-            raise ValueError("invalid MADP predictor")
-        a, b = coeffs[pred*2:pred*2+2]
-        for val in data[p+1:p+8]:
-            for nibble in divmod(val, 16):
-                delta = ((nibble ^ 8)-8) << exp
-                sample = delta + ((a*out[-1]+b*out[-2]+1024) >> 11)
-                out.append(max(-32768, min(32767, sample)))
-    if len(out)-2 < count:
-        raise ValueError("short audio")
-    return rate, out[2:count+2]
+    rate,pcm=madp.decode(data,1)
+    return rate,pcm.tolist()
 
 
 def door_pcm(data):
@@ -462,13 +546,17 @@ def build(fp,manifest=None):
 
     def scene(models, room):
         batches = bytearray()
+        layer={}
+        world=[]
         player=room==0
         stage=None if player else assets[room,"STAGE"]
         if stage:
             stage.schedule(models)
             stage.info["zone"],nodes=assets[room,"ZONE"]
             lighting=illumination.stage_lights(nodes,room)
-            rig_offset=illumination.actor_bank(nodes,append,stage.info["zone"]["environment"])
+            origin=ORIGINS[room-1]
+            stage.info["render_origin_xz"]=origin
+            rig_offset=illumination.actor_bank(nodes,append,stage.info["zone"]["environment"],origin)
         for name in models:
             sky=name in surfaces.SKIES
             actor_path=f"model/chara/{name[:2]}/{name}/{name}"
@@ -581,10 +669,10 @@ def build(fp,manifest=None):
                         mips|=surfaces.SKY
                     if policy=="decal":
                         mips|=surfaces.DECAL
-                    stage.info["groups"][-1].update(vertices=len(data)//24,indices=len(idx),
-                                                    decoded_stride=24,width=w,height=h,mips=1+(mips&255),
-                                                    platform="T8 / RGBA8888" if indexed else "swizzled RGB565",
-                                                    palette=quality.get(handle),alignment=16)
+                    stage.info["groups"][-1].update(
+                        decoded_stride=24,width=w,height=h,mips=1+(mips&255),
+                        platform="T8 / RGBA8888" if indexed else "swizzled RGB565",
+                        palette=quality.get(handle),alignment=16)
                 if player:
                     data,idx,reuse,rigid=compact(data,idx)
                     data=shade_links(data,reuse)
@@ -598,15 +686,26 @@ def build(fp,manifest=None):
                         extra_weights=sum(data[k+14]!=255 for k in range(0,len(data),32)),
                         fourth_weights=sum(data[k+14]!=255 and data[k+31]>0 for k in range(0,len(data),32)),
                         variant=variant,coverage=cutout,levels=(mips&255)+1,width=w,height=h))
-                vo = append(data) if player else pool.store(data,pages.MESH)
-                # Contiguous ranges per material let a run of visible cells share
-                # one GE submission. Keep the cell's whole extent, including every
-                # triangle that straddles the centroid partition.
-                if player:
+                    vo=append(data)
                     io=append(pack(f"<{len(idx)}H",*idx))
                     batches.extend(pack("<11I",vo,io,texoff,len(reuse),len(idx),
                                         w,h,mips|variant,lookup,rigid,0))
                     continue
+                world.append((data,idx,texoff,w,h,mips))
+        if room:
+            geometry=[(group[0],group[1]) for group in world]
+            if room==5:
+                geometry=align_seams(geometry)
+            for group,(data,idx),info in zip(world,geometry,stage.info["groups"],strict=True):
+                _,_,texoff,w,h,mips=group
+                sky=bool(mips&surfaces.SKY)
+                info.update(vertices=len(data)//24,indices=len(idx),
+                            seam_triangles=(len(idx)-len(group[1]))//3)
+                local=room_vertices(data,origin)
+                vo=pool.store(local,pages.MESH)
+                layer[vo]=surfaces.surface_order(info)
+                # Keep the full extent of every triangle that straddles
+                # a cell boundary, then join consecutive visible ranges.
                 xyz=[read("<3f", data, j+12) for j in range(0,len(data),24)]
                 width=3
                 vertical=max(y for x,y,z in xyz)-min(y for x,y,z in xyz)>5
@@ -623,6 +722,7 @@ def build(fp,manifest=None):
                 ranges=[cells[t] for t in sorted(cells,key=order)]
                 all_ids=[i for cell in ranges for i in cell]
                 io=pool.store(pack(f"<{len(all_ids)}H",*all_ids),pages.MESH)
+                xyz=[read("<3f",local,j+12) for j in range(0,len(local),24)]
                 first=0
                 for sub in ranges:
                     if len(sub)>65535 or len(sub)%3:
@@ -638,8 +738,8 @@ def build(fp,manifest=None):
             # Stably defer translucent markings until all surfaces that can
             # occlude them are in the depth buffer, keeping each run intact.
             rows=(batches[i:i+44] for i in range(0,len(batches),44))
-            batches=b"".join(sorted(rows,key=lambda row:bool(read("<I",row,28)[0]&surfaces.DECAL)))
-            stage.info["groups"].sort(key=lambda g:g["policy"]=="decal")
+            batches=b"".join(sorted(rows,key=lambda row:layer[read("<I",row)[0]]))
+            stage.info["groups"].sort(key=surfaces.surface_order)
             floor=collision(stage.collision("f"),False)
             # All rooms use wall-mounted details. Starting at the storeroom
             # also fill the gaps in the shell with freestanding obstructions.
@@ -657,14 +757,15 @@ def build(fp,manifest=None):
     pcm = door_pcm(assets["door", "MCA"])
     offset = append(pcm)
     cues=effects(assets,append)
-    portals,release,identity=props.convert(fp,append,pool.store,[assets[i,"ZONE"][1] for i in range(1,8)])
+    portals,release,inspection,identity=props.convert(fp,append,pool.store,[assets[i,"ZONE"][1] for i in range(1,8)])
     sheet,interface=lettering.convert(assets)
     fans=fan_bank(assets[2,"STAGE"],append,pool.store)
-    pack_into("<3I",blob,80,append(sheet),release,fans)
-    layout=pool.finish(blob,rooms,actors,portals,[(fans+64,1<<1)])
+    pack_into("<4I",blob,80,append(sheet),release,fans,inspection)
+    cover=read("<I",blob,inspection+8)[0]
+    layout=pool.finish(blob,rooms,actors,portals,[(fans+64,1<<1),(cover,1<<6)])
     if manifest is not None:
         manifest.update(interface=interface,portals=identity,stream=layout,actors=actor_manifest,stages=[assets[i,"STAGE"].info for i in range(1,8)])
-    pack_into("<4s15I", blob, 0, b"EP15", *rooms, *actors, offset, len(pcm)//2, len(blob), cues, portals)
+    pack_into("<4s15I", blob, 0, b"EP16", *rooms, *actors, offset, len(pcm)//2, len(blob), cues, portals)
     pages.validate(blob)
     print(len(blob),"bytes.",layout["resident_bytes"],"resident and",layout["pool_bytes"],"stream arena")
     return blob

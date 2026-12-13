@@ -1,4 +1,4 @@
-// Host-only EP15 workload census. Run the actual draw decisions and animation,
+// Host-only EP16 workload census. Run the actual draw decisions and animation,
 // replacing GU entry points with counters. No GPU emulation or timing model.
 // Only use a trusted pack produced locally by tools/episode.py.
 #include <stdio.h>
@@ -252,7 +252,7 @@ int main(int argc, char **argv) {
     if (size<(long)sizeof(Pack) || size>(32<<20)) return 1;
     rewind(fp);
     Pack *p=malloc(size);
-    if (!p || fread(p,1,size,fp)!=(size_t)size || p->size!=size || memcmp(p->magic,"EP15",4)) return 1;
+    if (!p || fread(p,1,size,fp)!=(size_t)size || p->size!=size || memcmp(p->magic,"EP16",4)) return 1;
     fclose(fp);
     build_lens();
     catalog=p;
@@ -289,8 +289,11 @@ int main(int argc, char **argv) {
         hidden[0]=hidden[1]=0;
         pose_tick(p,&g);
         draw_game(p,&g,true);
+        // Estimates read cooked, room-local cells. The external projection
+        // guard uses original stage geometry and expects a world camera.
+        Vec eye=camera_track.view.eye;
         fprintf(views,"%u,%u,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
-                frame,g.pos.room,eye_pos.x,eye_pos.y,eye_pos.z,forward.x,forward.y,forward.z,
+                frame,g.pos.room,eye.x,eye.y,eye.z,forward.x,forward.y,forward.z,
                 horizon.x,horizon.y,horizon.z,vertical.x,vertical.y,vertical.z,tan_h,near_dist,far_dist);
         assert(counts.world_indices==submitted*3 && !skin_stats.faults);
         assert(skin_stats.calculated+skin_stats.reused+skin_stats.rigid<=cursor);

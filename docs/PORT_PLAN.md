@@ -4,7 +4,7 @@ For daily work, start with [the development workflow](DEVELOPMENT.md). This plan
 
 **Decision** — Build a native PSP runtime and a desktop content converter. The playable portion of Episode 1 connects seven rooms. Its two PPSSPP replays pass the measured first-encounter timing checks. Verify additional play styles, checkpoint reloading and performance on a physical PSP-1000 before expanding the scope.
 
-**Current milestone** · The seven-room graphics and runtime changes are implemented in [EP15](IMPLEMENTATION.md). The next decision depends on [PSP-1000 validation](IMPLEMENTATION.md#physical-psp-protocol). See the [EP04 study](GRAPHICS_OVERHAUL.md), [hardware guide](PSP_HARDWARE.md) and [local graphics audit](../build/graphics-audit/index.html) for the design tradeoffs.
+**Current milestone** · The [EP16 checkpoint](#ep16-checkpoint) covers the seven-room renderer, the drain sequence and local movie playback. The remaining work includes alternate galley angles, a complete movie rerun, fresh performance traces and [PSP-1000 validation](IMPLEMENTATION.md#physical-psp-protocol). See the [EP04 study](GRAPHICS_OVERHAUL.md), [hardware guide](PSP_HARDWARE.md) and [local graphics audit](../build/graphics-audit/index.html) for the design tradeoffs.
 
 **Reference** — US Rev. 00, CTR-P-ABRE, program ID `0004000000060200`. The source is the supplied 4 GiB card image, identified by [its recorded hash](inventory.json). No engine source, authoring project or original build system was present. If compatible source becomes available, first evaluate reuse of gameplay, serialization and asset exporters. Retain the PSP platform layer, budgets and acceptance tests either way.
 
@@ -26,12 +26,12 @@ Use the [Capcom 3DS manual](https://static.capcom.com/manuals/rer/RER_3DS_DMNL_E
 
 The [interactive build](../build/Episode1/EBOOT.PBP) connects the boarding deck, cargo hold, first passage, storeroom, lower passage, dining room and galley. The first fight follows the drain interaction described in the [3DS walkthrough](https://www.cheatcodes.com/guide/faq-and-guide-resident-evil-revelations-3ds-96247/). See the [controls](../README.md) and [Azahar capture workflow](PARITY.md).
 
-- [Conversion](../tools/episode.py) preserves stage coordinates at 0.01 scale. EP15 includes seven scenes, three actors, handheld props, hinged doors, a rigged chain, fans, room light data and a glyph atlas. [The pack](IMPLEMENTATION.md#pack-and-memory) occupies 21,974,528 bytes on storage, with 5,654,016 resident bytes and an 8,231,296-byte page arena. The PSP reads the archive from the EBOOT. These sizes exclude code, work buffers, thread stacks and overhead.
+- [Conversion](../tools/episode.py) preserves stage coordinates at 0.01 scale. EP16 includes seven scenes, three actors, handheld props, hinged doors, a rigged chain, fans, a drain cover, room light data and a glyph atlas. Render positions use local origins to stabilize overlapping surfaces. Collision and saves stay in stage space. [The pack](IMPLEMENTATION.md#pack-and-memory) occupies 22,257,216 bytes on storage, with 5,738,688 resident bytes and an 8,412,416-byte page arena. The PSP reads the archive from the EBOOT. These sizes exclude code, work buffers, thread stacks and overhead.
 - [Collision](../runtime/episode/game.h) tests the floor and a 0.275 unit player radius. In the last four rooms, the converter augments scr_w with standing surfaces from rendered meshes. Two-metre spatial buckets reduce candidate counts. The long north corridor connects both sides of the lower passage. Approximation remains around low props, moving geometry, stairs and corners.
 - [Animation conversion](../tools/motion.py) samples LMT v67 rotation, translation and scale into per-frame joint matrices. The [runtime](../runtime/episode/animation.h) interpolates and crossfades poses before skinning with up to four weights. The selected path shares repeated positions and shading and uses the VFPU for common transforms. Jill uses pl1010, Parker uses pl1020 with shared pl1000 motion, and the Ooze uses em1000. Five paired UZf motions share a clock and collision-checked root paths. The [clip choices](../runtime/episode/motions.inc) are inferred. See also the [community LMT format study](https://github.com/DemonDrugd/MHGU-blenderImporter).
 - [Combat](../runtime/episode/combat.h) uses the supplied drain and spawn positions. The Ooze commits to its approach, grab or swipe and can miss, stagger and fall. [Parker](../runtime/episode/partner.h) seeks a clear angle and checks Jill's position before each assist. Agent paths have independent caches. [Grab escape](../runtime/episode/grapple.h) has early and late opportunities. The [comparison guide](PARITY.md) separates observed timing from tuned damage, input thresholds, camera and AI decisions.
-- [Audio](../runtime/episode/audio.h) mixes the converted door and [eleven combat cues](../runtime/episode/sounds.inc) with generated room, movement and checkpoint effects. Independent voices let both actors, the enemy and impact sounds overlap. Dialogue, music and movies remain open.
-- [Host tests](../tests/episode.c) cover both traversal directions, obstruction cases, ammo depletion, defeat, retry, evasion, interrupted assists, victory, truncated saves, skinning and audio. The [report](../build/parity/index.html) pairs 31 views and checks seven local durations against a reviewed Azahar attempt. Additional attempts, physical PSP timing, cold restart and extended stability remain open.
+- [Audio](../runtime/episode/audio.h) mixes the converted door and [eleven combat cues and two inspection voices](../runtime/episode/sounds.inc) with generated room, movement and checkpoint effects. Independent voices let both actors, the enemy and impact sounds overlap. The inspection includes English subtitles. Most dialogue and the music system remain open.
+- [Host tests](../tests/episode.c) cover both traversal directions, obstruction cases, ammo depletion, defeat, retry, evasion, interrupted assists, victory, truncated saves, skinning and audio. The [named review](PARITY.md#named-captures) pairs 35 views and checks seven local durations against a reviewed Azahar attempt. Additional attempts, physical PSP timing, cold restart and extended stability remain open.
 
 For current local captures, run [a named review](DEVELOPMENT.md#2-establish-the-control-before-editing). The older [passage](../build/return.png), [hold](../build/cargo.png) and [galley](../build/support.png) views are historical.
 
@@ -78,7 +78,7 @@ Treat **24 MiB as a planning ceiling** for the whole application, including code
 | Unallocated margin | 3.00 |
 | **Total** | **24.00** |
 
-Each 512-pixel-stride × 272-line × 2-byte buffer uses 272 KiB. Two color buffers and one depth buffer use **816 KiB**, leaving **1,232 KiB** of the 2,048 KiB eDRAM. For Episode 1 trial 896 KiB for hot textures, 128 KiB for UI, 80 KiB for effects and 128 KiB spare. Count any retained source copy separately in RAM. EP15 also uses 861 KiB of eDRAM for five hot texture chains. The source copies stay in main RAM. For movies, drain outstanding draws and release world pages before allocating the decoder and ring buffers. Profile the maximum overlap during transitions, including a checkpoint and a reconnect.
+Each 512-pixel-stride × 272-line × 2-byte buffer uses 272 KiB. Two color buffers and one depth buffer use **816 KiB**, leaving **1,232 KiB** of the 2,048 KiB eDRAM. For Episode 1 trial 896 KiB for hot textures, 128 KiB for UI, 80 KiB for effects and 128 KiB spare. Count any retained source copy separately in RAM. EP16 uses 861 KiB of eDRAM for five hot texture chains. The source copies stay in main RAM. The current movie player waits for outstanding draws, keeps the room and uses a temporary decode buffer and packet ring. Profile the maximum overlap during transitions, including a checkpoint and a reconnect.
 
 ### Frame and streaming budgets
 
@@ -134,6 +134,8 @@ The [inventory](inventory.json) attributes 1,545,156,540 bytes to 12,947 loose M
 
 **Measured on the host.** [The full movie audit](movies.json) decoded 297,032 frames with FFmpeg 9.1 and no reported errors. All 80 inputs reported a single 400 × 240 MobiClip video stream at 60/1. Seekable input matters. A pipe stopped midway through `32_090_0`, while file input produced 10,694 frames. By filename, 79 movies have six localized event tracks each. `72_090_0` has a COMMON track. MCA durations are estimates from headers. The audit did not decode that audio or verify synchronization.
 
+**EP16 playback.** [The local movie pipeline](IMPLEMENTATION.md#inspection-and-optional-movies) converts three English route movies and three stress cases to streamed JPEG and stereo PCM. The route files total 82,924,605 bytes. [Azahar comparisons](PARITY.md#drain-inspection-and-movies) support the selected eye and two-tick picture offset for the galley and aftermath excerpts. The other 74 movies, alternate tracks, full-duration drift and device performance remain open. Retain this implementation as a control for more compact formats.
+
 1. Decode MCA offline and validate actual sample count, loop points, channel order, cue IDs and language selection against the original. Preserve authored loops through sample-rate conversion. Mix to [44.1 kHz stereo](https://pspdev.github.io/pspsdk/group__Audio.html) with a dedicated refill thread. Start with 16 software voices and priority for speech and critical cues. Test headphones, mono fold-down and speaker output.
 2. Inspect adjacent movie frames for alternating eyes, duplicates and true temporal motion. Choose a consistent eye for stereo, then convert to the correct cadence. Do not blindly drop every other frame. Fit 400 × 240 into approximately 454 × 272 with side margins, keeping subtitles separate. Preserve fades, end holds and camera cuts.
 3. Trial a PSP-compatible AVC stream using the [SDK MPEG interface](https://pspdev.github.io/pspsdk/pspmpeg_8h.html). Prove container compatibility, decoder memory, sustained throughput, seek, skip and resume on physical hardware. If that path fails, benchmark lower-resolution intra-frame video with a bounded decode queue. Resolve quality and storage cost before batch conversion.
@@ -150,7 +152,31 @@ The [inventory](inventory.json) attributes 1,545,156,540 bytes to 12,947 loose M
 
 ## 7 · Delivery sequence and decisions
 
-**Current status.** Phase 0 has a local inventory, decoded movie census and working scene. Phase 1 has an instrumented Azahar take. The prototype exercises parts of phases 2 and 3, including six two-way transitions, checkpointing, partner AI, defeat, retry and victory. The EBOOT contains a pinned section and a paged room archive. Streamed travel, save recovery and sustained play have emulator coverage. Physical controls, storage behavior, cold reload, suspend and hardware performance still need a console. Track progress against each exit condition independently.
+**Current status.** Phase 0 has a local inventory, decoded movie census and working scene. Phase 1 has an instrumented Azahar take. The prototype exercises parts of phases 2 and 3, including six two-way transitions, checkpointing, partner AI, defeat, retry and victory. The EBOOT contains a pinned section and a paged room archive. Three optional movie files accompany the interactive build. Streamed travel, save recovery and sustained play have emulator coverage. Physical controls, storage behavior, cold reload, suspend and hardware performance still need a console. Track progress against each exit condition independently.
+
+### EP16 checkpoint
+
+**Paused 2026-12-12, Toronto.** The current playable section ends after the first galley encounter. The latest complete gameplay review is `ep16-final`. It matched 35 reference images and passed all seven qualified HUD timing checks. The largest absolute delta was 65 ms. Image coverage measures which events were captured. Camera framing, lighting and hand placement still differ from the reference.
+
+| Overhaul step | Evidence at this checkpoint | Remaining check |
+| --- | --- | --- |
+| 1. Profiling | Telemetry, trace analysis and two verified private test kits are ready. | Collect new EP16 route, soak and material measurements. The earlier EP15 timings remain historical. |
+| 2. Props | The chained hatch uses three prop draws. The new drain cover, two voices, subtitles and fade have separate review frames. | Inspect the hinge and grate on the LCD. |
+| 3. Simulation | The 30 Hz clock passed the stall tests. The rendering fix preserved the route events and combat trace. | Measure live pad latency and interrupted play on hardware. |
+| 4. Streaming | The host exercised 120 transitions. PPSSPP rejected an incomplete archive, a bad first room and a failed crossing without advancing the save. | Test slow storage and rapid reversals on a PSP. |
+| 5. Geometry and visibility | The lower passage seam and galley aim fixes passed 229 color views and 229 surface views against full geometry on each of two PPSSPP renderers. | Run the additional positions and moving approaches below. |
+| 6. Lighting and materials | Room lighting, shadows and material passes are active. [The aim test](IMPLEMENTATION.md#galley-aim) measured 308 surface reversals over 51 frames in software, down from 72,280. | Compare sustained suit and matte costs and inspect dark scenes on the LCD. |
+| 7. Characters and camera | The encounter replay covered defeat, retry, three escapes and victory. The vector check compared 1,426,083 positions with the scalar path. | Recheck off-route contact, occlusion and real controls. |
+| 8. Physical validation | **Pending.** No PSP was available. | Follow the [device protocol](IMPLEMENTATION.md#physical-psp-protocol) and report console measurements separately. |
+
+**Movies.** The short accelerated run passed pause, skip, recovery and cold reload. An earlier EP16 build completed all six movies. In the latest full run the three route movies completed before testing paused during the long stress clip. That run has no completed review. The [reference check](PARITY.md#drain-inspection-and-movies) supports a two-tick picture delay for the galley and ending excerpts.
+
+### Resume EP16
+
+1. Start with `git status --short --branch`, `make doctor` and [the development workflow](DEVELOPMENT.md). On the original workstation, `build/overhaul/ep16/RESUME.md` lists the private captures, experimental fixtures and run names. Use the completed `ep16-final` review as the baseline and leave the interrupted stick intact.
+2. Run the prepared galley stress comparison on separate sticks. Cover 14 legal starting positions and four moving approaches with 6/15 at the combat checkpoint. Match inputs, positions and first-person frames before comparing the refrigerator note and backsplash. The standard `make gallery-coverage-check` exercises the original aim trajectory only.
+3. Rerun `make story-check RUN=ep16-cinema-next` from the start, then `make story-verify RUN=ep16-cinema-next`. Require all six movies, the deliberate error cases and cold reload. Choose fresh names if a directory already exists.
+4. Run `make profile-run RUN=ep16-timed`, `make soak-run RUN=ep16-steady` and `make material-study RUN=ep16-coat` separately from captures. Test live controls, reverse travel and an older checkpoint. Keep emulator and physical results separate.
 
 The estimates below are planning ranges for a small experienced team with dedicated engineering and QA time. They assume access to the supplied image and reference play, with no engine source. Treat the first playable section as a funding decision. The hardest uncertainty is the effort to reproduce event and actor behavior. A full production date needs measured throughput.
 
@@ -168,8 +194,8 @@ The estimates below are planning ranges for a small experienced team with dedica
 
 ### Next implementation tickets
 
-1. Repeat the [EP15 device protocol](IMPLEMENTATION.md#physical-psp-protocol) using a PSP-1000 and representative sticks. Compare the same scripted state sequence with live play. Review the doorway, long passage and galley on the LCD. Use the trace to prioritize bottlenecks before adding content.
-2. Prove `32_090_0`, `72_090_0` and `c1_010_0` with event audio and subtitles. Measure memory during skip and return to a room. Use the same tests for the remaining clips.
+1. Repeat the [EP16 device protocol](IMPLEMENTATION.md#physical-psp-protocol) using a PSP-1000 and representative sticks. Compare the same scripted state sequence with live play. Review the doorway, long passage and galley on the LCD. Use the trace to prioritize bottlenecks before adding content.
+2. Use the six local tests, including `32_090_0`, `72_090_0` and `c1_010_0`, to measure decode time, memory during playback, skip and return on the console. Validate additional language schedules against the original and extend to the remaining clips.
 3. Verify cold reload and interrupted saves on hardware. Demonstrate one two-player room with reward reconciliation before scaling to all Raid stages.
 
 ### Release matrix

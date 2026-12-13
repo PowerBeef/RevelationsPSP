@@ -131,7 +131,7 @@ def stage_lights(nodes,index):
             n["name"].startswith((f"scr{index}_",f"om/scr{index}_")) and "mPos" in n["fields"]]
 
 
-def actor_bank(nodes,append,env):
+def actor_bank(nodes,append,env,origin):
     """Small analytical set per room with color tracks on the 30 Hz simulation clock."""
     lights=[]
     for node in nodes:
@@ -153,7 +153,7 @@ def actor_bank(nodes,append,env):
         lights.append(pack("<13f3I",*center,start,end,*axis,inner,outer,*rgb,kind,address,len(keys)))
     if not 0<len(lights)<=12:
         raise ValueError("invalid light bank")
-    return append(pack("<4I",len(lights),append(zones.pack_environment(env)),0,0)+b"".join(lights))
+    return append(pack("<2I2f",len(lights),append(zones.pack_environment(env)),*origin)+b"".join(lights))
 
 
 def prop_color(slot,origin,xyz,normal,sources):
@@ -162,7 +162,14 @@ def prop_color(slot,origin,xyz,normal,sources):
     co,si=cos(angle),sin(angle)
     point=x+co*xyz[0]+si*xyz[2],y+xyz[1],z-si*xyz[0]+co*xyz[2]
     light=sample(sources,point)
-    if slot==6:
+    if slot==7:
+        # The overhead galley lamp lights the top lips more strongly than
+        # the recessed, oxidized sides. Warm up the iron, leaving headroom
+        # for the bright strip nearest the lamp.
+        k=max(0,ny/127)
+        edge=max(0,min(1,.5-xyz[0]/1.2))
+        tint=[73+61*k+40*edge,52+49*k+27*edge,46+40*k+18*edge]
+    elif slot==6:
         # Protect the red lock and dark link recesses. Gold rim on upward
         # surfaces. Leave headroom for the GE's two-times modulation.
         k=max(34,min(95,61+.32*ny-.16*nx+.08*nz))

@@ -13,13 +13,19 @@ help:
 	@echo '  doctor             Show tool, input and reference availability'
 	@echo '  check              Source-only checks, synthetic tests and controls'
 	@echo '  host-check         Check sources, cook locally, test Episode 1 and audit graphics'
+	@echo '  story              Build interactive Episode 1 with three local movies'
+	@echo '  story-study        Convert the long, COMMON and recap test movies'
+	@echo '  story-check        Play all six and test recovery on an isolated PPSSPP stick'
+	@echo '  story-quick        Test skip, pause, failure and cold boot with short excerpts'
+	@echo '  story-verify       Verify a completed movie run offline'
+	@echo '  story-reference    Measure picture phase against eligible Azahar audio and video'
 	@echo '  psp-builds         Build interactive, full-route and focused EBOOTs'
 	@echo '  replay             Build and capture the route on a fresh PPSSPP stick'
 	@echo '  replay-fight       Also capture held-input defeat, retry and victory'
 	@echo '  replay-check       Validate saved capture files without opening PPSSPP'
 	@echo '  review             Rebuild Azahar comparison and host audit in a new folder'
 	@echo '  gallery-builds     Compile all visual fixtures without opening an emulator'
-	@echo '  gallery-run        Capture 170 native views in PPSSPP'
+	@echo '  gallery-run        Capture 229 native views in PPSSPP'
 	@echo '  gallery-check      Compare normal and unculled frames in PPSSPP'
 	@echo '  gallery-coverage-check   Compare surface labels, including alpha coverage'
 	@echo '  recovery-check     Test rejected and interrupted room loads on disposable sticks'
@@ -28,6 +34,7 @@ help:
 	@echo '  material-study     Measure suit highlights on and off over the same route'
 	@echo '  soak-run           Run five consecutive PPSSPP routes, including reset loads'
 	@echo '  device-kit         Prepare local PSP diagnostic and interactive builds'
+	@echo '  device-story-kit   Include the three local movies with the interactive PBP'
 	@echo '  device-verify      Recheck a local kit before transfer'
 	@echo 'Use RUN=name for fresh captures and kits. Set BASELINE=path for comparison.'
 
@@ -99,7 +106,7 @@ cadence-test:
 test: build/deck.bin controls-test
 	PYTHONPATH=tools $(PYTHON) -m unittest discover -s tests -b -v
 
-controls-test: cadence-test visibility-test pad-test
+controls-test: cadence-test visibility-test pad-test movie-test
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror tests/controls.c -lm -o build/test-controls
 	build/test-controls
@@ -108,8 +115,39 @@ smoke: build/deck.bin
 	mkdir -p build/smoke
 	$(MAKE) -C build/smoke -f ../../runtime/psp.mk SRC=../../runtime CAPTURE=1 $(PSP_FLAGS)
 
+# Sidecars stay out of the PBP. Check all siblings on every invocation so a
+# missing or edited file cannot hide behind a more recent manifest.
+.PHONY: movie-test story story-study story-test story-check story-quick story-verify story-reference
+build/test-movie: tests/movie.c runtime/episode/movie_format.h runtime/episode/crc.h
+	mkdir -p build
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 tests/movie.c -o $@
+
+movie-test: build/test-movie
+	build/test-movie
+
+story: episode build/test-movie
+	$(PYTHON) tools/story.py "$(IMAGE)" --reuse
+	build/test-movie build/Episode1/INTRO.RVM 11_010_0 build/Episode1/GALLEY.RVM 11_088_0 build/Episode1/ENDING.RVM 11_090_0
+
+story-study: build/Episode1/episode.bin build/test-movie
+	$(PYTHON) tools/story.py "$(IMAGE)" --study --reuse
+	build/test-movie build/movie-study/LONG.RVM 32_090_0 build/movie-study/COMMON.RVM 72_090_0 build/movie-study/RECAP.RVM c1_010_0
+
+story-test: story story-study
+	mkdir -p build/story-test
+	$(MAKE) -C build/story-test -f ../../runtime/episode/psp.mk STORY_TEST=1 $(PSP_FLAGS)
+
+story-check story-quick: story-test
+	$(PYTHON) tools/story_run.py --run "$$RUN" --emulator "$$PPSSPP" $(if $(filter story-quick,$@),--quick) $(if $(filter 1,$(ACCELERATED)),--accelerated)
+
+story-reference: story build/match-cue
+	$(PYTHON) tools/story_reference.py "$(IMAGE)" --run "$$RUN"
+
+story-verify:
+	$(PYTHON) tools/story_run.py --run "$$RUN" --verify
+
 .PHONY: episode episode-smoke encounter-smoke episode-test
-build/Episode1/episode.bin: tools/episode.py tools/props.py tools/pages.py tools/surfaces.py tools/palette.py tools/illumination.py tools/zones.py tools/lettering.py tools/motion.py runtime/episode/motions.inc runtime/episode/sounds.inc tools/cook.py tools/card.py $(subst $(space),\$(space),$(IMAGE))
+build/Episode1/episode.bin: tools/episode.py tools/madp.py tools/props.py tools/pages.py tools/surfaces.py tools/palette.py tools/illumination.py tools/zones.py tools/lettering.py tools/motion.py runtime/episode/motions.inc runtime/episode/sounds.inc tools/cook.py tools/card.py $(subst $(space),\$(space),$(IMAGE))
 	mkdir -p build/Episode1
 	$(PYTHON) tools/episode.py "$(IMAGE)" $@
 
@@ -171,7 +209,7 @@ gallery-check gallery-coverage-check:
 	$(MAKE) $(GALLERY_PAIR)-full-run RUN="$$RUN-full"
 	$(PYTHON) tools/gallery.py --compare "$$RUN" "$$RUN-full"
 
-.PHONY: device-kit device-verify profile-compact profile-ram profile-matte material-study
+.PHONY: device-kit device-story-kit device-verify profile-compact profile-ram profile-matte material-study
 profile-matte: $(PACK_PARTS)
 	mkdir -p build/$@
 	$(MAKE) -C build/$@ -f ../../runtime/episode/psp.mk PROFILE=1 BENCH=1 CAPTURE=1 NO_SUIT=1 $(PSP_FLAGS)
@@ -183,8 +221,9 @@ profile-compact profile-ram: $(PACK_PARTS)
 	mkdir -p build/$@
 	$(MAKE) -C build/$@ -f ../../runtime/episode/psp.mk PROFILE=1 BENCH=1 CAPTURE=1 $(if $(filter profile-compact,$@),SIMPLE_LEAD=1,DIRECT_MAPS=1) $(PSP_FLAGS)
 
-device-kit: episode profile profile-live profile-compact profile-ram profile-soak profile-matte
-	$(PYTHON) tools/device.py kit --kit "$$RUN"
+device-story-kit: story
+device-kit device-story-kit: episode profile profile-live profile-compact profile-ram profile-soak profile-matte
+	$(PYTHON) tools/device.py kit --kit "$$RUN" $(if $(filter device-story-kit,$@),--story)
 
 device-verify:
 	$(PYTHON) tools/device.py verify --kit "$$RUN"

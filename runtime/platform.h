@@ -57,13 +57,13 @@ static void graphics(void) {
     sceGuDisplay(GU_TRUE);
 }
 
-#if defined(CAPTURE) && !defined(BENCH)
+#if (defined(CAPTURE) && !defined(BENCH)) || defined(STORY_TEST)
 static void capture(const char *name) {
     void *address=NULL;
     int width, format;
     if (sceDisplayGetFrameBuf(&address,&width,&format,PSP_DISPLAY_SETBUF_IMMEDIATE)<0 ||
         !address || width!=STRIDE || format!=PSP_DISPLAY_PIXEL_FORMAT_565) return;
-#ifdef GALLERY
+#if defined(GALLERY) || defined(STORY_TEST)
     // A GPU-backed framebuffer may not have a CPU mirror. Ask the GE to
     // transfer the visible rectangle and fence it before the diagnostic read.
     static unsigned char copy[BUFFER] __attribute__((aligned(64)));

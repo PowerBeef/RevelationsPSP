@@ -1,5 +1,5 @@
 #pragma once
-// EP15 actor data. The scene and clip offsets are relative to the start of the pack.
+// EP16 actor data. The scene and clip offsets are relative to the start of the pack.
 enum {
 #define CLIP(symbol, jill, parker, ooze) MOTION_##symbol,
 #include "motions.inc"
@@ -17,7 +17,7 @@ static inline bool active_batch(const Batch *b,unsigned variant) {
 }
 
 typedef struct { unsigned count, matrices, path; float metres; } Motion;
-_Static_assert(sizeof(Motion)==16,"EP15 clip layout");
+_Static_assert(sizeof(Motion)==16,"EP16 clip layout");
 static inline bool locomotion(unsigned i) {
     return i==MOTION_WALK || i==MOTION_RUN || (i>=MOTION_AIM_WALK && i<=MOTION_AIM_RIGHT) ||
            (i>=MOTION_BACK && i<=MOTION_RIGHT);
@@ -31,7 +31,7 @@ typedef struct {
     Matrix matrix[LOCK_FRAMES][LOCK_BONES];
     LinkWeight links[LOCK_VERTICES];
 } LockClip;
-_Static_assert(sizeof(LockClip)==30088,"EP15 lock layout");
+_Static_assert(sizeof(LockClip)==30088,"EP16 lock layout");
 static inline const LockClip *lock_clip(const Pack *p) {
     return (const LockClip *)(bytes(p)+p->lock_clip);
 }
@@ -59,7 +59,7 @@ static inline bool valid_bind(const BindVertex *v,unsigned bones) {
            w[0]+w[1]+w[2]+w[3]==255;
 }
 typedef struct { unsigned id; float frame; } Pose;
-_Static_assert(sizeof(BindVertex)==32 && offsetof(BindVertex,pos)==16 && sizeof(Matrix)==48 && sizeof(Scene)==32,"EP15 layout");
+_Static_assert(sizeof(BindVertex)==32 && offsetof(BindVertex,pos)==16 && sizeof(Matrix)==48 && sizeof(Scene)==32,"EP16 layout");
 
 static inline const Rig *rig_at(const Pack *p,unsigned model) {
     const Scene *s=(const Scene *)(bytes(p)+model);

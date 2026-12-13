@@ -1,6 +1,11 @@
 from pathlib import Path
 import csv
 import json
+import os
+import random
+import shlex
+import struct
+import subprocess
 import tempfile
 import unittest
 import encounter
@@ -56,6 +61,27 @@ class Capture(unittest.TestCase):
                          [6,60,120])
         with self.assertRaises(ValueError):
             encounter.project_actions([208,213],pairs,anchors,8)
+
+    def test_cue_timing_does_not_jump_to_a_louder_echo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe=Path(tmp)/"matcher"
+            compiler=shlex.split(os.environ.get("CC","cc"))
+            subprocess.run([*compiler,"-std=c11","-O3","tools/match_cue.c","-lm","-o",exe],
+                           check=True)
+            # Two copies 170 ms apart form one event. The first matches
+            # less strongly than the echo. A distinct later event still counts.
+            rate=13000
+            rng=random.Random(73)
+            pulse=[rng.randrange(-4000,4001) for _ in range(rate//10+1)]
+            recording=bytearray(2*rate*56)
+            first,echo,second=3900,6110,13000
+            for tick in (first,echo,second):
+                signal=[x+rng.randrange(-3000,3001) for x in pulse] if tick==first else pulse
+                struct.pack_into(f"<{len(signal)}h",recording,2*tick,*signal)
+            pcm=struct.pack(f"<{len(pulse)}h",*pulse)+recording
+            hits=subprocess.check_output([exe],input=pcm).splitlines()
+            self.assertEqual([int(row.split()[0]) for row in hits],[first,second])
+            self.assertLess(float(hits[0].split()[1]),float(hits[1].split()[1]))
 
     def test_sound_intervals_exclude_gaps_and_breaks(self):
         times=[0,.57,1.18,1.74,3.5,4.1]

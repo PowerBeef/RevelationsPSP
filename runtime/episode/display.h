@@ -244,7 +244,6 @@ static void exploration_hud(const Game *g) {
     unsigned age=g->tick-g->arrived;
     const char *objective=NULL;
     if (g->pos.done) objective="Section complete";
-    else if (g->stage==REVEAL) objective="Movement in the galley";
     else if (age<150 && g->pos.room==0 && !g->unlocked) objective="Search for Chris";
     else if (age<120 && g->pos.room==6) objective="Find the drain";
     else if (age<95) objective=names[g->pos.room];
@@ -253,7 +252,6 @@ static void exploration_hud(const Game *g) {
         rect(17,16,6,6,gold); rect(18,17,4,4,0xff9bdcff);
         caption(31,11,objective,white);
     }
-    if (g->stage==REVEAL) return;
     if (door==0 && !g->unlocked) interact(208,"Break lock",true);
     else if (door>=0) interact(208,door%2?"Return":"Open",false);
     else if (at_drain(g)) interact(208,"Check drain",false);
@@ -272,15 +270,28 @@ static void ui_game(const Game *g,const Pack *p,bool sound_ok,bool close_view) {
         rect(0,0,W,H,(unsigned)alpha<<24);
     } else if (g->paused) pause_menu(g);
     else if (g->map) chart(g,p);
-    else {
+    else if (g->stage==REVEAL) {
+        int which=inspection_line(g->fight);
+        if (which>=0) {
+            const char *line=inspection(p)->line[which];
+            int w=text_width(line),x=(W-w)/2;
+            rect(x-10,217,w+20,26,0x8e070809);
+            caption(x+1,224,line,0xff040404);
+            caption(x,223,line,white);
+        }
+        if (g->fight>DRAIN_DIM) {
+            unsigned alpha=g->fight>=DRAIN_BLACK?255u:(g->fight-DRAIN_DIM)*255u/(DRAIN_BLACK-DRAIN_DIM);
+            rect(0,0,W,H,alpha<<24);
+        }
+    } else {
         if (fighting(g) || g->stage==DYING || g->stage==FALL) combat_hud(g,close_view);
         else exploration_hud(g);
-        if ((g->saved && !paired(g->stage)) || g->read_error || g->failed || !sound_ok) {
+        if ((g->saved && !paired(g->stage)) || g->read_error || g->movie_error || g->failed || !sound_ok) {
             const char *note=g->read_error?"Room read error":g->failed?"Checkpoint error":
-                             !sound_ok?"Audio unavailable":"Checkpoint saved";
+                             !sound_ok?"Audio unavailable":g->movie_error?"Movie unavailable":"Checkpoint saved";
             int x=460-text_width(note);
             plate(x-11,6,484-x,25,border);
-            caption(x,11,note,(g->failed || g->read_error || !sound_ok)?gold:teal);
+            caption(x,11,note,(g->failed || g->read_error || g->movie_error || !sound_ok)?gold:teal);
         }
     }
     draw_interface();
@@ -350,6 +361,10 @@ static inline void finish_scene(void) {
 #endif
 }
 
+static Point2 render_origin;
+static inline ScePspFVector3 render_point(float x,float y,float z) {
+    return (ScePspFVector3){x-render_origin.x,y,z-render_origin.z};
+}
 #include "world.h"
 
 #include "skin.h"
@@ -389,12 +404,8 @@ static void fans(const Pack *p,const Game *g,const ViewVolume *view) {
     for (unsigned i=0;i<bank->count;i++) {
         Vec c=bank->rotors[i].position;
         Bounds box={{c.x-.51f,c.y-.51f,c.z-.16f},{c.x+.51f,c.y+.51f,c.z+.05f}};
-        if (visibility(view,&box)==HIDDEN_CELL) {
-#ifndef FULL_WORLD
-            continue;
-#endif
-        }
-        ScePspFVector3 pos={c.x,c.y,c.z};
+        if (visibility(view,&box)==HIDDEN_CELL && !include_rejected()) continue;
+        ScePspFVector3 pos=render_point(c.x,c.y,c.z);
         sceGumLoadIdentity();
         sceGumTranslate(&pos);
         sceGumRotateZ(fan_angle(bank,i,g->tick));
@@ -416,22 +427,24 @@ static void hatches(const Pack *p,const Game *g,Frustum cam,const ViewVolume *vi
     sceGuDisable(GU_ALPHA_TEST);
     sceGuTexFunc(GU_TFX_MODULATE,GU_TCC_RGB);
     sceGuEnable(GU_FRAGMENT_2X);
-    for (unsigned i=0;i<7;i++) {
-        bool chain=i==6;
-        if (chain ? (g->pos.room!=0 || (g->unlocked && !g->release)) :
-                    (i!=g->pos.room && i+1!=g->pos.room)) continue;
-        const Prop *prop=table+i;
+    for (unsigned i=0;i<8;i++) {
+        bool chain=i==6,cover=i==7;
+        if (cover) {
+            if (g->pos.room!=6 || (g->stage!=QUIET && g->stage!=REVEAL)) continue;
+        } else if (chain ? (g->pos.room!=0 || (g->unlocked && !g->release)) :
+                          (i!=g->pos.room && i+1!=g->pos.room)) continue;
+        const Prop *prop=cover?&inspection(p)->cover:table+i;
         float dx=prop->x-cam.x,dz=prop->z-cam.z;
         float dot=dx*cam.dx+dz*cam.dz;
         if (dot< -2 || fabsf(dx*cam.dz-dz*cam.dx)>1.35f*dot+4) continue;
         float angle=prop->yaw;
-        if (!chain && g->fade>12 && i==g->target/2 && room_ready(p,doors[g->target].landing.room)) {
+        if (i<6 && g->fade>12 && i==g->target/2 && room_ready(p,doors[g->target].landing.room)) {
             float t=(24-g->fade)/12.f;
             // Rotate away from the player, about the authored hinge.
             float side=(g->pos.x-prop->x)*sinf(angle)+(g->pos.z-prop->z)*cosf(angle);
             angle+=(side>0?1:-1)*1.58f*t*t*(3-2*t);
         }
-        ScePspFVector3 pos={prop->x,prop->y,prop->z};
+        ScePspFVector3 pos=render_point(prop->x,prop->y,prop->z);
         sceGumLoadIdentity();
         sceGumTranslate(&pos);
         sceGumRotateY(angle);
@@ -472,6 +485,8 @@ static void hatches(const Pack *p,const Game *g,Frustum cam,const ViewVolume *vi
 // Small depth-tested receivers around the original room fixtures. Keep
 // the glow in world space so shelves, counters and actors occlude it.
 static void receiver(Vec c,float rx,float ry,float rz,unsigned tint) {
+    c.x-=render_origin.x;
+    c.z-=render_origin.z;
     Vertex *q=sceGuGetMemory(4*sizeof *q);
     q[0]=(Vertex){0,0,tint,c.x-rx,c.y+ry,c.z-rz};
     q[1]=(Vertex){1,0,tint,c.x+rx,c.y+ry,c.z-rz};
@@ -480,7 +495,8 @@ static void receiver(Vec c,float rx,float ry,float rz,unsigned tint) {
     MEASURE(++sample.effect_draws; sample.effect_vertices+=4);
     sceGumDrawArray(GU_TRIANGLE_STRIP,WORLD_FLAGS,4,NULL,q);
 }
-static void fixtures(unsigned room,const Environment *e) {
+static void fixtures(const Game *g,const Environment *e) {
+    unsigned room=g->pos.room;
     // The light is emissive. Fogging a black edge adds the fog color as
     // a solid disc. Use the shared continuous falloff, with fog disabled.
     sceGuDisable(GU_FOG);
@@ -503,7 +519,22 @@ static void fixtures(unsigned room,const Environment *e) {
         receiver((Vec){-3.85f,-4.10f,143.03f},2.13f,1.37f,0,beam_tint(e->bloom,.24f,.58f,.63f));
         receiver((Vec){-3.85f,-3.87f,143.03f},.85f,.38f,0,beam_tint(e->bloom,.38f,.73f,.74f));
         receiver((Vec){-3.85f,-3.72f,143.03f},.51f,.071f,0,0xfff4ffa9);
-        receiver((Vec){-2.02f,-5.94f,137.65f},1.57f,0,2.4f,0xff173042);
+        if (g->stage==REVEAL) {
+            // Pulse underneath the center bars. The depth test keeps the
+            // grate in front of the light at every camera angle.
+            Vec fill={drain.x+1.30f,-5.99f,drain.z+.47f};
+            // Multiply the incident light by the floor texture so grout
+            // and the edge of the frame keep their contrast.
+            sceGuBlendFunc(GU_ADD,GU_OTHER_COLOR,GU_FIX,0,0xffffff);
+            receiver(fill,.91f,0,1.79f,0xffa3eeff);
+            sceGuBlendFunc(GU_ADD,GU_ONE_MINUS_OTHER_COLOR,GU_FIX,0,0xffffff);
+            receiver((Vec){drain.x,-5.974f,drain.z+.60f},1.88f,0,1.24f,0xff0c0405);
+            float pulse=.5f+.5f*cosf((g->fight-47.f)*(2*pi/60.f));
+            float size=.015f+.033f*pulse*pulse;
+            Vec glint={drain.x-.074f,-6.052f,drain.z+.675f};
+            receiver(glint,.065f+size,0,.065f+size,0xff642c16);
+            receiver(glint,size,0,size,0xfffcb885);
+        } else receiver((Vec){-2.02f,-5.94f,137.65f},1.57f,0,2.4f,0xff173042);
     }
     sceGuTexFilter(GU_LINEAR_MIPMAP_NEAREST,GU_LINEAR);
     sceGuTexWrap(GU_REPEAT,GU_REPEAT);
@@ -519,14 +550,14 @@ static void draw_actor(const Pack *p,const Game *g,Frustum cam,int role,Agent a,
         // Share the animated hands with combat. Only the close-up pose
         // follows the padlock. World facing stays untouched.
         a.yaw=atan2f(cam.dx,-cam.dz);
-        ScePspFVector3 eye={lock->eye.x,lock->eye.y,lock->eye.z};
+        ScePspFVector3 eye=render_point(lock->eye.x,lock->eye.y,lock->eye.z);
         ScePspFVector3 pivot={.17f,-1.455f,-.135f};
         sceGumTranslate(&eye);
         sceGumRotateY(pi-a.yaw);
         sceGumRotateX(atan2f(lock->eye.y-lock->focus.y,lock->distance));
         sceGumTranslate(&pivot);
     } else {
-        ScePspFVector3 at={a.x,a.y,a.z};
+        ScePspFVector3 at=render_point(a.x,a.y,a.z);
         sceGumTranslate(&at);
         sceGumRotateY(pi-a.yaw);
     }
@@ -571,7 +602,7 @@ static inline void reset_view(void) {
     camera_track=(CameraTrack){0};
 }
 static void pose_tick(const Pack *p,const Game *g) {
-    bool enemy=g->stage!=QUIET && g->stage!=CLEAR;
+    bool enemy=g->stage>=PURSUE && g->stage!=CLEAR;
     for (int role=0;role<(enemy?3:2);role++) evaluate_pose(&poses[role],g,p,role);
     if (!enemy) poses[2].valid=false;
     camera_tick(&camera_track,g,p,head_height(p,0),enemy?head_height(p,2):0);
@@ -600,7 +631,7 @@ static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
     sceGuEnable(GU_TEXTURE_2D);
     sceGuEnable(GU_DEPTH_TEST);
     Progress pos=g->pos;
-    bool enemy=g->stage!=QUIET && g->stage!=CLEAR;
+    bool enemy=g->stage>=PURSUE && g->stage!=CLEAR;
     Camera view=camera_track.view;
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
@@ -613,14 +644,17 @@ static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
     ViewVolume volume=view_volume(view.eye,view.focus,view.up,fov,near_z,visible_end);
     sceGumMatrixMode(GU_VIEW);
     sceGumLoadIdentity();
-    ScePspFVector3 eye={view.eye.x,view.eye.y,view.eye.z};
-    ScePspFVector3 focus={view.focus.x,view.focus.y,view.focus.z};
+    // Keep GE inputs small, particularly during the galley aim cut.
+    // Large, nearly cancelling Z coordinates can invert depth ordering.
+    render_origin=light_bank(p,s)->origin;
+    ScePspFVector3 eye=render_point(view.eye.x,view.eye.y,view.eye.z);
+    ScePspFVector3 focus=render_point(view.focus.x,view.focus.y,view.focus.z);
     ScePspFVector3 up={view.up.x,view.up.y,view.up.z};
     sceGumLookAt(&eye,&focus,&up);
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     float fx=focus.x-eye.x, fz=focus.z-eye.z, len=sqrtf(squared(fx,fz));
-    Frustum cam={eye.x,eye.z,fx/len,fz/len,eye.y};
+    Frustum cam={view.eye.x,view.eye.z,fx/len,fz/len,view.eye.y};
     submitted=0;
     reset_streams();
     patches.used=patches.restarts=patches.tested=patches.replaced=patches.emitted=0;
@@ -628,6 +662,9 @@ static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
     sky_layer(p,s,view,fov,near_z);
     sceGuEnable(GU_FOG);
     sceGuFog(grade.start,fog_far,fog_color);
+    // Draw opaque props before variable room spans. This keeps the hatch
+    // and chain independent of the preceding room's texture batches.
+    hatches(p,g,cam,&volume);
     const Scene *neighbor=NULL;
     ViewVolume through;
     Grade next_grade=grade;
@@ -647,7 +684,6 @@ static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
         sceGuFog(grade.start,fog_far,fog_color);
     }
     draw_world(p,s,&volume,SOLID_LAYER);
-    hatches(p,g,cam,&volume);
     if (has_decals(neighbor) || has_decals(s)) {
 #ifndef CHECK_SURFACES
         sceGuEnable(GU_BLEND);
@@ -662,9 +698,9 @@ static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
         if (has_decals(s)) draw_world(p,s,&volume,DECAL_LAYER);
         sceGuDepthMask(GU_FALSE);
         sceGuDisable(GU_BLEND);
-        sceGuDisable(GU_ALPHA_TEST);
-        sceGuTexFunc(GU_TFX_MODULATE,GU_TCC_RGB);
     }
+    sceGuDisable(GU_ALPHA_TEST);
+    sceGuTexFunc(GU_TFX_MODULATE,GU_TCC_RGB);
 #ifdef CHECK_SURFACES
     coverage_end(visible_end,near_z);
     finish_scene();
@@ -672,8 +708,8 @@ static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
     return;
 #endif
     sceGuDisable(GU_DITHER);
-    flashlight(g,near_z,fov,env);
-    if (pos.room==6 || pos.room==3) fixtures(pos.room,env);
+    if (g->stage!=REVEAL) flashlight(g,near_z,fov,env);
+    if (pos.room==6 || pos.room==3) fixtures(g,env);
     // Actors own the next opaque pass.
     MEASURE(sample.clip_vertices=patches.emitted; sample.clip_tests=patches.tested;
             sample.replaced=patches.replaced; sample.fallbacks=patches.restarts;
@@ -683,7 +719,8 @@ static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
     bool show_lead=lock?view.distance>.82f:
                    view.first_person || view.distance>.55f || (view.tight && view.distance>.36f);
     bool show_partner=view.tight<.5f && squared(g->parker.x-pos.x,g->parker.z-pos.z)>.46f &&
-                      squared(g->parker.x-eye.x,g->parker.z-eye.z)>1.35f;
+                      squared(g->parker.x-view.eye.x,g->parker.z-view.eye.z)>1.35f;
+    if (g->stage==REVEAL) show_lead=show_partner=false;
     Agent lead={pos.x,pos.z,g->y,pos.yaw,0,false};
     translucent_start();
     if (show_lead && !view.first_person) contact_shadow(p,s,lead,.39f,.49f);

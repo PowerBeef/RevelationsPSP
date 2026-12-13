@@ -31,6 +31,20 @@ COVERAGE={
 }
 
 
+def surface_order(group):
+    # GEQUAL gives the last surface a depth tie. Keep the galley shell
+    # behind its fixtures, then apply the labels fixed to their doors.
+    if group["policy"]=="decal":
+        return 3
+    if group["model"]=="model/stage/s1/s100/scr01/Galley":
+        binding=group["base"],group["key"]
+        if binding==("model/stage/s1/textures/s100_037_BM",0xe1414176):
+            return 0
+        if binding==("model/stage/s1/textures/s100_041_BM",0x51b00879):
+            return 2
+    return 1
+
+
 def coverage(path,key):
     if path not in COVERAGE:
         return "opaque"

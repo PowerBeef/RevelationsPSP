@@ -56,10 +56,12 @@ def check_report(report, focused, baseline):
         raise ValueError("no identical Azahar reference images in the selected baseline")
 
 
-def workload(audit):
+def workload(audit, *, landmarks=None):
+    if landmarks is None:
+        landmarks=len(parity.EVENTS)
     probe = audit["probe"]
     cross = probe.get("ppsspp_crosscheck")
-    if (not cross or cross["landmarks"] != len(parity.EVENTS) or cross["differing_state"]
+    if (not cross or cross["landmarks"] != landmarks or cross["differing_state"]
             or not cross["same_frames"] or not cross["same_world_peak"]):
         raise ValueError(f"host/PPSSPP replay mismatch. Inspect the traces. {cross}")
     frame = probe["all"]
@@ -84,6 +86,25 @@ def workload(audit):
     return values
 
 
+def inspection_preview(stick, output, status):
+    """Keep emulated PCM on its recorded clock. Never stretch a slow presentation."""
+    count=status["inspection_frames"]
+    if count!=174:
+        raise ValueError("unexpected drain timeline")
+    events=parity.read_events(stick)
+    onset=events["grate"]["seconds"]
+    for name,tick in (("call",23),("reply",102),("dim",145),("ooze",174)):
+        if round((events[name]["seconds"]-onset)*30)!=tick:
+            raise ValueError(f"incorrect drain phase for {name}")
+    subprocess.run(["ffmpeg","-nostdin","-v","error","-f","rawvideo",
+                    "-pixel_format","bgr565le","-video_size","512x272","-framerate","30",
+                    "-i",stick/"inspection.bgr565","-f","s16le","-ar","44100","-ac","2",
+                    "-ss",f'{status["audio_start"]/44100:.8f}',"-t",f"{count/30:.8f}",
+                    "-i",stick/"audio.s16le","-vf","crop=480:272:0:0",
+                    "-c:v","libx264","-crf","14","-pix_fmt","yuv420p","-c:a","aac",
+                    "-movflags","+faststart",output],check=True)
+
+
 def check_baseline(baseline):
     if baseline is None:
         return None
@@ -103,7 +124,8 @@ def check_baseline(baseline):
     if "audit_sha256" in previous:
         audit = baseline / "graphics-audit/audit.json"
         if (replay.digest(audit) != previous["audit_sha256"]
-                or workload(json.loads(audit.read_text())) != previous["workload"]):
+                or previous.get("pairs") not in (len(replay.EARLIER_EVENTS),len(parity.EVENTS))
+                or workload(json.loads(audit.read_text()),landmarks=previous["pairs"]) != previous["workload"]):
             raise ValueError("baseline workload changed after review")
     return previous
 
@@ -124,6 +146,9 @@ def write_notes(dest, summary, spans):
                   f"Runtime and converter digest `{capture['build']['source'][:12]}`."]
     else:
         lines += ["Legacy capture. Original executable and pack identity are unknown."]
+    if capture.get("pack_version")=="EP16":
+        lines += ["", "[Grate inspection and dialogue](inspection.mp4) · 30 simulation ticks per second. "
+                  "Use the accompanying vblank log to identify any playback slowdown."]
     if capture["focused"]:
         lines += ["", "[Held-input failure and retry](encounter/missed.mp4) · "
                   "[Victory comparison](encounter/comparison.mp4) · [PSP recording](encounter/psp.mp4) · "
@@ -165,7 +190,7 @@ def write_notes(dest, summary, spans):
               "- [ ] Compare the [hatch](graphics-audit/index.html#lock), "
               "[lower passage](graphics-audit/index.html#lower) and "
               "[grab](graphics-audit/index.html#struggle) in the full PSP view and matched crop.",
-              "- [ ] Check motion and occlusion. Exclude the mismatched drain phases from image scoring.",
+              "- [ ] Check the galley note and backsplash during aim. Compare the drain prompt, dialogue and fade separately.",
               "- [ ] Test interactive controls, reverse travel and checkpoint reload.",
               "- [ ] Record physical PSP-1000 pacing, memory, input delay and audio results.",
               "", "Document the decision, remaining differences and next experiment here.", ""]
@@ -191,6 +216,8 @@ def review(name, image, baseline=None):
     timing.analyze(TAKE, clocks)
     reference.extract(TAKE, ref, MARKS, audio=True, clocks=clocks)
     check_fixtures(ref)
+    if capture.get("pack_version")=="EP16":
+        inspection_preview(stick,dest/"inspection.mp4",capture["evidence"]["summary"]["route"]["status"])
     clips = None
     if capture["focused"]:
         clips = dest / "encounter"

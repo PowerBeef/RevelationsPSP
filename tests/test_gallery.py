@@ -68,6 +68,43 @@ class Gallery(unittest.TestCase):
             (self.root/"settings.json").write_text("{}")
             self.assertEqual(gallery.captured_views(self.root),names)
 
+    def test_aim_catches_missing_notes_and_back_wall_swaps(self):
+        from array import array
+        frame=array("H",[25])*(480*272)
+        for y in range(94,119):
+            start=y*480+81
+            frame[start:start+12]=array("H",[16])*12
+        frames=[frame]*51
+        with patch.object(gallery,"colors",side_effect=frames):
+            self.assertEqual(gallery.check_aim(self.root)["note_pixels"],[300,300])
+        obscured=array("H",[25])*(480*272)
+        self.assertEqual(gallery.aim_stability([obscured]+frames[1:])["note_pixels"],[0,300])
+        frames[14]=obscured
+        with patch.object(gallery,"colors",side_effect=frames):
+            with self.assertRaisesRegex(ValueError,"note coverage"):
+                gallery.check_aim(self.root)
+        frames[14]=frame[:]
+        frames[14][100*480+300:100*480+380]=array("H",[21])*80
+        with patch.object(gallery,"colors",side_effect=frames):
+            with self.assertRaisesRegex(ValueError,"aim flicker"):
+                gallery.check_aim(self.root)
+        with self.assertRaisesRegex(ValueError,"incomplete"):
+            gallery.aim_stability(frames[:2])
+
+    def test_complete_reference_does_not_drop_or_double_count_triangles(self):
+        a,b=self.root/"visible",self.root/"full"
+        views=["a","b"]
+        a.write_text("a 15 10 2 4\nb 6 6 1 1\n")
+        b.write_text("b 6 6 1 1\na 15 17 2 4\n")
+        self.assertEqual(gallery.match_triangles(a,b,views),(14,21))
+        with self.assertRaisesRegex(ValueError,"no visibility rejection"):
+            gallery.triangle_counts(b,views,False)
+        for test in ("a 15 10 2 4","a 15 18 2 4","a 15 17 4 2",
+                     "a 15 17 1 3","a 14 16 2 4","a 15 17 2 4\na 15 17 2 4","c 15 17 2 4"):
+            b.write_text("b 6 6 1 1\n"+test+"\n")
+            with self.assertRaises(ValueError):
+                gallery.match_triangles(a,b,views)
+
     def test_loop_and_coverage_ignore_title(self):
         def save(tick,left,right):
             data=bytearray(512*272*2)

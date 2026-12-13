@@ -37,6 +37,15 @@ static inline ViewVolume view_volume(Vec eye,Vec focus,Vec up,float fov,float ne
     Vec r=view_unit(view_cross(f,up)),v=view_cross(r,f);
     return volume_axes(eye,f,r,v,tanf(fov*pi/360),near_z,far_z);
 }
+// A point in a room is (world - origin). Translate the plane constants
+// by the same origin, including the near and GE range planes used by patches.
+static inline ViewVolume room_volume(ViewVolume v,Point2 origin) {
+    for (int i=0;i<10;i++) {
+        Plane *plane=i<6?v.planes+i:v.guard+(i-6);
+        plane->bias+=plane->normal.x*origin.x+plane->normal.z*origin.z;
+    }
+    return v;
+}
 static inline float at_vertex(const Plane *p,const Vertex *a) {
     return p->bias+p->normal.x*a->x+p->normal.y*a->y+p->normal.z*a->z;
 }

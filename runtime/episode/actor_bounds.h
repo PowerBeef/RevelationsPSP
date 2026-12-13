@@ -75,12 +75,9 @@ static inline bool actor_visible(const ViewVolume *view,unsigned role,const Matr
 #ifdef CONFIRM_BOUNDS
             confirm_hidden(role,pose,a,p);
 #endif
-#ifdef FULL_WORLD
-            return true;
-#else
+            if (include_rejected()) return true;
             MEASURE(++sample.actors_culled);
             return false;
-#endif
         }
     }
     return true;

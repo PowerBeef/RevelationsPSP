@@ -2,7 +2,7 @@
 #include "game.h"
 #include <string.h>
 
-// Offsets always address the logical EP15 image. On the PSP only its prefix
+// Offsets always address the logical EP16 image. On the PSP only its prefix
 // is in the PRX. A single loader may write pages absent from the visible set.
 enum { PAGE_MAX=96, PAGE_BLOCK=32768, PAGE_MESH=1, PAGE_MAP=2 };
 typedef struct { uint32_t offset,size,slot,crc,mask,kind; } Page;
@@ -14,7 +14,7 @@ typedef struct {
     bool fetch[PAGE_MAX];
     unsigned room,bytes;
 } PagePlan;
-_Static_assert(sizeof(Page)==24,"EP15 page layout");
+_Static_assert(sizeof(Page)==24,"EP16 page layout");
 static inline const Page *page_dir(const Pack *p) {
     return (const Page *)(bytes(p)+p->directory);
 }
@@ -144,7 +144,7 @@ static inline bool wall_index(const Pack *p,const Scene *s) {
     return true;
 }
 static inline bool page_catalog(const Pack *p) {
-    if (memcmp(p->magic,"EP15",4) || p->resident<sizeof *p || p->resident>=p->size ||
+    if (memcmp(p->magic,"EP16",4) || p->resident<sizeof *p || p->resident>=p->size ||
         p->resident%64 || p->size>(64u<<20) || p->arena>(11u<<20) ||
         !p->pages || p->pages>PAGE_MAX || p->directory%16 || p->directory<sizeof *p ||
         p->directory>=p->resident || p->pages>(p->resident-p->directory)/sizeof(Page)) return false;
@@ -169,6 +169,39 @@ static inline bool page_catalog(const Pack *p) {
         Glyph ch=face->glyphs[i];
         if (!ch.w || ch.w>16 || ch.y>72 || ch.x+ch.w>256 ||
             !(ch.advance&127) || (ch.advance&127)>16) return false;
+    }
+    // The mixer reads these tables independently of the room loader.
+    if (p->effects<sizeof(Pack) || (p->effects&15) ||
+        p->effects>p->resident-SOUND_COUNT*sizeof(Clip) || !p->samples ||
+        (p->audio&15) || p->audio<sizeof(Pack) || p->audio>=p->resident ||
+        p->samples>(p->resident-p->audio)/2) return false;
+    const Clip *sounds=(const Clip *)(bytes(p)+p->effects);
+    for (unsigned i=0;i<SOUND_COUNT;i++) {
+        Clip c=sounds[i];
+        if (c.data<sizeof(Pack) || (c.data&15) || c.data>=p->resident ||
+            !c.count || c.count>=65535 || c.count>(p->resident-c.data)/2 ||
+            c.step<5900 || c.step>65536) return false;
+    }
+    if (p->inspection<sizeof(Pack) || (p->inspection&15) ||
+        p->inspection>p->resident-sizeof(Inspection)) return false;
+    const Inspection *panel=inspection(p);
+    const Prop *grate=&panel->cover;
+    if (grate->object!=0x1405 || grate->portal!=7 || grate->count!=1 ||
+        !(fabsf(grate->x-drain.x)<.001f && fabsf(grate->z-drain.z)<.001f &&
+          fabsf(grate->y+6.f)<.001f && fabsf(grate->yaw-pi)<.001f) ||
+        !page_batches(p,grate->offset,1,6,false,false)) return false;
+    const Batch *grid=(const Batch *)(bytes(p)+grate->offset);
+    if (grid->nv!=336 || grid->ni!=502 || grid->w!=256 || grid->h!=256 || grid->max_level!=2)
+        return false;
+    for (unsigned i=0;i<2;i++) {
+        const char *text=panel->line[i];
+        if (!text[0] || text[47]) return false;
+        unsigned width=0;
+        for (;*text;text++) {
+            if (*text<32 || *text>126) return false;
+            width+=face->glyphs[*text-32].advance&127;
+        }
+        if (width>440) return false;
     }
     unsigned allocation=0;
     for (unsigned i=0;i<10;i++) {
@@ -295,15 +328,4 @@ static inline const uint8_t *page_address(const Pack *p,const PageCache *cache,u
     const Page *d=page_dir(p)+i;
     return cache->pool+d->slot+(off-d->offset);
 }
-static uint32_t crc_table[256];
-static inline void prepare_crc(void) {
-    for (unsigned i=0;i<256;i++) {
-        unsigned c=i;
-        for (unsigned k=0;k<8;k++) c=(c>>1)^((c&1)?0xedb88320u:0);
-        crc_table[i]=c;
-    }
-}
-static inline uint32_t page_crc(uint32_t crc,const uint8_t *data,unsigned size) {
-    while (size--) crc=crc_table[(crc^*data++)&255]^(crc>>8);
-    return crc;
-}
+#include "crc.h"

@@ -1,4 +1,4 @@
-"""Inventory the EP15 graphics workload. Offline only, no rendering or hardware timing."""
+"""Inventory the EP16 graphics workload. Offline only, no rendering or hardware timing."""
 import argparse
 from collections import Counter, defaultdict
 import csv
@@ -62,15 +62,15 @@ def palette_trial(influences, strip):
 def pack_ledger(data):
     """Deduplicate shared vertices and textures by offset, account for all alignment gaps."""
     magic, *scenes, audio, samples, size, cues = read("<4s14I", data)
-    if magic != b"EP15" or size != len(data):
-        raise ValueError("expected a complete Episode 1 EP15 pack")
+    if magic != b"EP16" or size != len(data):
+        raise ValueError("expected a complete Episode 1 EP16 pack")
     spans = {}
 
     def add(offset, n, group):
         if not n:
             return
         if offset % 16 or offset < 0 or n < 0 or offset + n > size:
-            raise ValueError(f"bad EP15 extent for {group}")
+            raise ValueError(f"bad EP16 extent for {group}")
         if spans.setdefault(offset, (n, group)) != (n, group):
             raise ValueError("inconsistent shared extent")
 
@@ -100,8 +100,12 @@ def pack_ledger(data):
         raise ValueError("invalid hold fan mesh or mips")
     fan_hashes=[digest(data[p:p+n]) for p,n in ((fan,64),(vo,nv*24),(io,ni*2),(tex,map_size))]
     environment_hashes=[]
-    for i in range(7):
-        _,portal,offset,count=read("<4I",data,props+i*32)
+    inspection,=read("<I",data,92)
+    add(inspection,128,"directories")
+    for i in range(8):
+        obj,portal,offset,count=read("<4I",data,inspection if i==7 else props+i*32)
+        if i==7 and (obj!=0x1405 or count!=1):
+            raise ValueError("bad drain binding")
         if portal!=i or not 0<count<=8:
             raise ValueError("bad portal directory")
         add(offset,count*44,"directories")
@@ -110,7 +114,7 @@ def pack_ledger(data):
             add(vo,nv*24,"prop_vertices")
             add(io,ni*2,"prop_indices")
             add(tex,sum(2*(w>>j)*(h>>j) for j in range(levels+1)),"prop_maps")
-            for room in ((0,) if i==6 else (i,i+1)):
+            for room in ((6,) if i==7 else (0,) if i==6 else (i,i+1)):
                 prop_maps[room].add(tex)
             if max(read(f"<{ni}H",data,io))>=nv:
                 raise ValueError("prop references missing vertex")
@@ -129,7 +133,9 @@ def pack_ledger(data):
             add(bins, 2*read("<H", data, bins+512)[0], "collision")
         if j<7:
             lights=rig
-            count_lights,env=read("<2I",data,lights)
+            count_lights,env,x,z=read("<2I2f",data,lights)
+            if (x,z)!=episode.ORIGINS[j]:
+                raise ValueError("unexpected room render origin")
             add(env,160,"lighting")
             environment_hashes.append(digest(data[env:env+160]))
             if not 1<=count_lights<=12:
@@ -540,6 +546,8 @@ def edge_sweep(fp, stage, out):
     results = []
     for edge in (1.38,1.38,1.6,2,2.5,3,4,6,None):
         cooked = [episode.subdivide(v,idx,edge or 1e6) if results else episode.lower_passage_mesh(v,idx,key) for v,idx,key in groups]
+        if not results:
+            cooked=episode.align_seams(cooked)
         geometry = b"".join(data[24*j+12:24*j+24] for data,idx in cooked for j in idx)
         n = len(geometry)//36
         payload = pack("=II",len(views),n)+cameras+geometry
@@ -670,7 +678,7 @@ def audit(image, reference, out=TOOLS):
     hashes = sorted(t["packed_sha256"] for t in src["world_base"].values())
     if (src["world_stored_bytes"] != ledger["by_type"]["world_maps"] or
             hashes!=ledger["world_map_hashes"]):
-        raise ValueError("material census and EP15 world texture data differ")
+        raise ValueError("material census and EP16 world texture data differ")
     if (ledger["fan_hashes"]!=src["rooms"][1]["fans"]["hashes"] or
             ledger["environment_hashes"]!=[s["environment_hash"] for s in src["rooms"]]):
         raise ValueError("room lighting or fan data differs from source")

@@ -135,11 +135,11 @@ class Builder:
 
 
 def validate(data,*,archive=False):
-    # The offline texture study also understands EP13 and EP14 directories. Runtime
+    # The offline texture study also understands EP13 through EP15 directories. Runtime
     # builds, splits, replay and device packaging accept the current ABI only.
-    versions=(b"EP13",b"EP14",b"EP15") if archive else (b"EP15",)
+    versions=(b"EP13",b"EP14",b"EP15",b"EP16") if archive else (b"EP16",)
     if len(data)<HEADER or data[:4] not in versions or read("<I",data,52)[0]!=len(data):
-        raise ValueError("expected complete EP15" if not archive else "unsupported archive")
+        raise ValueError("expected complete EP16" if not archive else "unsupported archive")
     resident,arena,count,table=read("<4I",data,64)
     if not (HEADER<=table<=resident-PAGE_SIZE*count and 0<count<=96 and
             resident<len(data) and not resident%64 and 0<arena<=11*1024**2):
@@ -167,5 +167,5 @@ if __name__=="__main__":
     n=validate(data)
     out=Path(sys.argv[2])
     if out.name not in ("resident.bin","rooms.bin"):
-        raise SystemExit("unknown EP15 component")
+        raise SystemExit("unknown EP16 component")
     out.write_bytes(data[:n] if out.name=="resident.bin" else data[n:])

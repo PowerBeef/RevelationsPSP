@@ -4,20 +4,22 @@ A native PSP homebrew prototype of the opening of *Resident Evil Revelations*. T
 
 **Source only.** This repository contains the engine, conversion tools, tests and engineering notes. Building the playable section requires your own compatible US Rev. 00 card image. Game data, recordings, saves and playable EBOOTs stay local.
 
-[Build the episode](#episode-build-and-tests) · [Play and controls](#play-the-opening-route) · [EP15 implementation](docs/IMPLEMENTATION.md) · [Development workflow](docs/DEVELOPMENT.md) · [Reference capture](docs/PARITY.md)
+[Build the episode](#episode-build-and-tests) · [Play and controls](#play-the-opening-route) · [Roadmap and resume checklist](docs/PORT_PLAN.md#ep16-checkpoint) · [EP16 implementation](docs/IMPLEMENTATION.md) · [Development workflow](docs/DEVELOPMENT.md) · [Reference capture](docs/PARITY.md)
 
 ## Current status
 
-EP15 is the current **pack format**. The prototype covers the opening section of Episode 1 through victory in the galley. It includes the following features.
+EP16 is the current **pack format**. The prototype covers the opening section of Episode 1 through victory in the galley. It includes the following features.
 
 - **Exploration** with two-way hatches, collision, stairs, a route map and alternating checkpoints.
 - **The chained deck hatch** with a focus view, breakable lock, animated chain and hinged door.
+- **The galley drain** with its cover, overhead inspection, two spoken lines, subtitles and a fade into the encounter.
+- **Three optional movies** with stereo audio and English subtitles for the opening, the galley and the aftermath.
 - **The first encounter** with enemy and partner AI, ranged and close attacks, early and late grab escapes, defeat and retry.
 - **PSP rendering** with streamed rooms, cached textures, animated fans, lighting, fog, contact shadows and skinned characters.
 
-The drain cover and its inspection sequence, some props and effects, full dialogue, music, cinematics and later sections remain unfinished. The camera, AI, interaction rules and lighting include PSP-specific adaptations. **Physical PSP performance is unverified.**
+Some props, effects, dialogue and music, other cinematics, additional languages and later sections remain unfinished. The camera, AI, interaction rules and lighting include PSP-specific adaptations. **Physical PSP performance is unverified.**
 
-The host graphics audit counts 36 draw calls at the first lock prompt, down from 134 in EP04. The scripted route peaks at 19,604 world triangles per frame. In two PPSSPP benchmark runs, each of the 4,275 presentations per run took two emulated refreshes. See [measurements and limits](docs/IMPLEMENTATION.md#measurements) for the test conditions and interpretation.
+The host graphics audit counts 36 draw calls at the first lock prompt, down from 134 in EP04. The scripted route peaks at 19,604 world triangles per frame. The renderer now uses room-local coordinates to stabilize overlapping surfaces when Jill aims in the kitchen. The [galley test](docs/IMPLEMENTATION.md#galley-aim) checks 51 consecutive aiming frames. See [measurements and limits](docs/IMPLEMENTATION.md#measurements) for the test conditions and interpretation.
 
 ## Source-only checkout
 
@@ -30,11 +32,11 @@ make doctor
 make check
 ```
 
-`make doctor` reports which tools and local inputs are available. `make check` runs the source safeguards, portable Python tests and C tests for controls, timing and visibility. Install FFmpeg and ffprobe to exercise the optional media fixture.
+`make doctor` reports which tools and local inputs are available. `make check` runs the source safeguards, portable Python tests and C tests for controls, timing, visibility and movie packet handling. Install FFmpeg and ffprobe to exercise the optional media fixture.
 
 ### Keep game data local
 
-Keep the card image outside the checkout when practical. The entire `build/` directory is private, including generated packs, captures, reports, emulation profiles and saves. **The playable EBOOT embeds converted game assets.** Keep it out of Git, LFS, issues, releases and CI artifacts.
+Keep the card image outside the checkout when practical. The entire `build/` directory is private, including generated packs, captures, reports, emulation profiles and saves. **The playable EBOOT embeds converted game assets.** Keep it and all `.RVM` movie files out of Git, LFS, issues, releases and CI artifacts.
 
 The [ignore rules](.gitignore) and [source checker](tools/check_source.py) allow selected paths and reject binary, oversized and encoded payloads. The hooks check staged content before commit and every reachable tree of each proposed push. They cannot establish asset ownership. Review `git diff --cached` and run `make source-check` before publishing.
 
@@ -53,7 +55,15 @@ make episode
 
 The [reader](tools/card.py) opens the image read-only and checks its SHA-256 against the [US Rev. 00 inventory](docs/inventory.json). The default filename is `ResidentEvil-Revelations(USA).3ds` in the project root. The supported image has SHA-256 `8c5770c06d3745f5edec3b01ecd8395ad7d14866a6242b0ce4422334c879ffdf`.
 
-**Open `build/Episode1/EBOOT.PBP` in PPSSPP.** For a homebrew-capable PSP, copy the entire file to `PSP/GAME/RevEpisode1/EBOOT.PBP` on a test stick. The [converter](tools/episode.py) packages resident data and a streamed room archive in this single file. Keep the file intact. Plain `make` builds the [older deck viewer](#original-static-viewer).
+**Open `build/Episode1/EBOOT.PBP` in PPSSPP.** For a homebrew-capable PSP, copy the entire file to `PSP/GAME/RevEpisode1/EBOOT.PBP` on a test stick. The [converter](tools/episode.py) packages resident data and a streamed room archive in this single file. Keep the file intact. Close the previous game session and boot the new EBOOT directly. In-game checkpoints carry forward. A PPSSPP save state can restore the old executable and graphics data. Plain `make` builds the [older deck viewer](#original-static-viewer).
+
+### Optional story playback
+
+Run `make story` with FFmpeg installed to build the game and convert the three movies. Keep `INTRO.RVM`, `GALLEY.RVM` and `ENDING.RVM` beside `EBOOT.PBP` in the same folder. Together they add about 79 MiB. The game looks for each file separately. Missing movies are skipped, and a damaged stream returns to play with a warning. `make episode` leaves existing movie files in place.
+
+The opening plays on a fresh boot with no valid checkpoint. Inspecting the drain plays the galley scene once before the combat checkpoint. Victory saves before the closing scene. During a movie press **Start** to pause or resume and **Cross** to skip. A retry or restored combat checkpoint resumes the fight directly.
+
+### Local tests
 
 | Command | Purpose |
 | --- | --- |
@@ -99,15 +109,19 @@ make replay-check RUN=first-control
 make review RUN=first-control
 ```
 
-The replay uses isolated profiles and `REVE02TEST` saves. The full review also needs FFmpeg, ffprobe and the [reviewed local Azahar recording](docs/PARITY.md). Open `build/reviews/<id>/review.md` for the 31 event pairs, seven timing intervals and focused clips. A finished `review.json` records automated completion. Inspect camera framing, animation and contact in motion separately.
+The replay uses isolated profiles and `REVE02TEST` saves. The full review also needs FFmpeg, ffprobe and the [reviewed local Azahar recording](docs/PARITY.md). Open `build/reviews/<id>/review.md` for the 35 event pairs, seven timing intervals and focused clips. A finished `review.json` records automated completion. Inspect camera framing, animation and contact in motion separately.
 
 ### Rendering and performance checks
 
 `make graphics-audit` produces `build/graphics-audit/index.html` using only the host tools and compatible image. The following commands launch PPSSPP. Run them separately so framebuffer capture work stays out of the timing runs.
 
 ```sh
-make gallery-check RUN=rooms          # Compare 170 native views with and without cell rejection
+make gallery-check RUN=rooms          # Compare 229 native views with and without cell rejection
 make gallery-coverage-check RUN=ids   # Check visible surface IDs separately from shading
+make gallery-accelerated-check RUN=gpu  # Repeat the color comparison on the accelerated renderer
+make story-quick RUN=playback         # Check movie transitions, recovery and cold reload
+make story-check RUN=full-movies      # Play all three route movies and three stress cases
+make story-reference RUN=sync         # Check picture timing against the local Azahar take
 make profile-run RUN=route            # Log a timed route without capturing images
 make material-study RUN=materials     # Compare suit reflections off and on
 make soak-run RUN=endurance           # Repeat the scripted route five times
@@ -117,7 +131,7 @@ For hardware tests, follow the [physical PSP protocol](docs/IMPLEMENTATION.md#ph
 
 ## Engineering notes
 
-- [EP15 implementation and measurements](docs/IMPLEMENTATION.md) and [development workflow](docs/DEVELOPMENT.md)
+- [EP16 implementation and measurements](docs/IMPLEMENTATION.md) and [development workflow](docs/DEVELOPMENT.md)
 - [3DS reference and parity guide](docs/PARITY.md), [original EP04 graphics study](docs/GRAPHICS_OVERHAUL.md) and [PSP hardware research](docs/PSP_HARDWARE.md)
 - [Production plan](docs/PORT_PLAN.md), [card inventory](docs/inventory.json), [movie statistics](docs/movies.json) and [stage workload](docs/stages.csv)
 

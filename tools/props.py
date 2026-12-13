@@ -1,4 +1,4 @@
-"""EP15 portal conversion. Resolve ARG instances through XFS and exact MRL texture paths."""
+"""EP16 portal conversion. Resolve ARG instances through XFS and exact MRL texture paths."""
 import hashlib
 import math
 from pathlib import Path
@@ -14,6 +14,8 @@ import surfaces
 from cook import decode, texture
 
 ARCHIVE="archive/game/scene/ep01_1_s100.arc"
+DIALOGUE="msg/ep01_1_eng.gmd"
+DRAIN_ARCHIVE="archive/game/chara/om/om1405/om1405.arc"
 LOCK_BANK="motion/chara/om/om1600/om1600.lmt"
 ROOT="game/scene/ep01_1/s100/ep01_1_s100_"
 # Independent midpoint of the existing directed trigger pair, in gameplay order.
@@ -63,6 +65,52 @@ def instances(scene):
     if abs(hx-.65-cx)>.015 or abs(hy-cy)>.02 or not .25<cz-hz<.32:
         raise ValueError("chain does not align with the deck door")
     return [assigned[k] for k in range(7)]
+
+
+def drain_instance(scene):
+    """Require the authored ARG hinge and the event's independent XFS binding."""
+    tag=b"uOMDrainCover\0"
+    data=scene["om01"]
+    binding=tag+pack("<I",1)+b"om1405\0"
+    if (data.count(tag)!=1 or scene["set_00_event"].count(tag)!=1 or
+            binding not in scene["set_00_event"]):
+        raise ValueError("missing or ambiguous drain event")
+    pos=data.index(tag)+len(tag)
+    if len(data)-pos<28:
+        raise ValueError("short drain placement")
+    token,x,y,z,rx,yaw,rz=read("<I6f",data,pos)
+    placement=(x*.01,y*.01,z*.01,yaw)
+    target=(-1.95,-6.,137.77045,math.pi)
+    if (token!=0x80061405 or rx or rz or
+            not all(abs(a-b)<.001 for a,b in zip(placement,target))):
+        raise ValueError("drain placement disagrees with the galley trigger")
+    return dict(name="om1405",placement=placement,arg=ROOT+"om01",
+                offset=pos+4,event="uOMDrainCover")
+
+
+def drain_lines(data):
+    """Resolve the two short captions by speaker and VOIC ID in the supplied GMD."""
+    if (len(data)<47 or data[:8]!=b"GMD\0\x01\x02\x01\0" or
+            data[40:47]!=b"ep01_1\0"):
+        raise ValueError("unexpected galley message bank")
+    count,_,size=read("<3I",data,24)
+    if not 0<size<=len(data)-47 or data[-1]:
+        raise ValueError("invalid message extent")
+    texts=data[-size:-1].split(b"\0")
+    if len(texts)!=count:
+        raise ValueError("bad message count")
+    lines=[]
+    for who,other,voice in (("JILL","PARKER","111131"),("PARKER","JILL","111360")):
+        token=f"<VOIC {voice} VE>".encode()
+        candidates=[s for s in texts if token in s]
+        if (len(candidates)!=1 or
+                f"<FROM {who}><TO {other}>".encode()+token not in candidates[0]):
+            raise ValueError("missing or ambiguous galley voice")
+        text=candidates[0].split(token,1)[1]
+        if not re.fullmatch(rb"[\x20-\x7e]{1,47}",text) or b"<" in text:
+            raise ValueError("invalid galley caption")
+        lines.append(text)
+    return pack("<48s48s",*lines)
 
 
 def groups(mod):
@@ -175,7 +223,7 @@ def lock_motion(mod,bank,weights):
 def convert(fp,append,store,zones):
     catalog={}
     for f in card.files(fp):
-        if f.name in (ARCHIVE,LOCK_BANK) or f.name.startswith("model/chara/om/"):
+        if f.name in (ARCHIVE,LOCK_BANK,DIALOGUE,DRAIN_ARCHIVE) or f.name.startswith("model/chara/om/"):
             catalog.setdefault(f.name,[]).append(f)
     provenance={}
     def get(path):
@@ -196,14 +244,27 @@ def convert(fp,append,store,zones):
             scene[key]=data
             provenance[entry.name]=dict(container=ARCHIVE,occurrence=0,kind=data[:3].decode(),
                                         sha256=digest(data))
-    props=instances(scene)
+    props=instances(scene)+[drain_instance(scene)]
+    # Both the loose object and its packaged resources are present. Match
+    # the archive entry by full path, resource type and occurrence.
+    if len(catalog.get(DRAIN_ARCHIVE,[]))!=1:
+        raise ValueError("missing drain package")
+    packaged={}
+    for entry,kind,raw in card.members(catalog[DRAIN_ARCHIVE][0],fp):
+        if entry.name.startswith("model/chara/om/om1405/"):
+            path=entry.name+"."+raw[:3].decode("ascii").lower()
+            if path in packaged or raw!=get(path):
+                raise ValueError("ambiguous or mismatched drain resource")
+            packaged[path]=dict(container=DRAIN_ARCHIVE,type_id=kind,occurrence=0)
+    if len(packaged)!=4:
+        raise ValueError("incomplete drain package")
     batches={}
     images={}
     bank=bytearray()
     release=None
     for slot,prop in enumerate(props):
         name=prop["name"]
-        room=0 if slot==6 else slot
+        room=0 if slot==6 else min(slot,6)
         lamps=[illumination.coefficients(n) for n in zones[room]
                if n["name"].startswith("om") and "mPos" in n["fields"] and "door" in n["name"]]
         # The same authored leaf can appear in two differently lit rooms.
@@ -251,4 +312,9 @@ def convert(fp,append,store,zones):
         offset,count=batches[instance]
         prop.update(batch_offset=offset,count=count)
         bank+=pack(PROP,int(name[2:],16),slot,offset,count,*prop["placement"])
-    return append(bank),release,dict(instances=props,resources=provenance)
+    if props[7]["count"]!=1:
+        raise ValueError("unexpected drain batches")
+    for path,identity in packaged.items():
+        provenance[path].update(identity)
+    panel=append(bank[7*32:]+drain_lines(get(DIALOGUE)))
+    return append(bank[:7*32]),release,panel,dict(instances=props,resources=provenance)

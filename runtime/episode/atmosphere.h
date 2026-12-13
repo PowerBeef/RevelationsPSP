@@ -115,7 +115,7 @@ static void contact_shadow(const Pack *p,const Scene *s,Agent a,float radius,flo
     float y;
     if (!floor_at(p,s,a.x,a.z,&y) || fabsf(y-a.y)>.35f) return;
     Lit *q=sceGuGetMemory(14*sizeof *q);
-    q[0]=(Lit){0xb8070605,a.x,y+.023f,a.z};
+    q[0]=(Lit){0xb8070605,a.x-render_origin.x,y+.023f,a.z-render_origin.z};
     float co=cosf(a.yaw),si=sinf(a.yaw);
     Point2 cast=shadow_throw(environment(p,s)->shadow);
     for (int i=0;i<12;i++) {
@@ -129,7 +129,7 @@ static void contact_shadow(const Pack *p,const Scene *s,Agent a,float radius,flo
                 x=a.x; z=a.z; h=y;
             }
         }
-        q[i+1]=(Lit){0x00070605,x,h+.024f,z};
+        q[i+1]=(Lit){0x00070605,x-render_origin.x,h+.024f,z-render_origin.z};
     }
     q[13]=q[1];
     MEASURE(++sample.effect_draws; sample.effect_vertices+=14);
@@ -152,6 +152,7 @@ static void rain(const Game *g,Vec eye) {
         z-=12*floorf((z-eye.z+6)/12);
         if (squared(x-eye.x,z-eye.z)<.56f) continue;
         float length=.07f+.013f*(h>>29);
+        x-=render_origin.x; z-=render_origin.z;
         v[count++]=(Lit){0x04bca99a,x,y,z};
         v[count++]=(Lit){0x34c9b5a3,x+.22f*length,y-length,z};
     }

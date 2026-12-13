@@ -13,7 +13,7 @@ from urllib.parse import quote
 import encounter
 
 W,H=400,240
-EVENTS="intro rail stairs crates lock landing passage store lower dining galley inspect ooze fire fire2 fire3 prompt1 release1 swipe attack damage struggle escape kick prompt3 late release3 support defeat down victory".split()
+EVENTS="intro rail stairs crates lock landing passage store lower dining galley inspect grate call reply dim ooze fire fire2 fire3 prompt1 release1 swipe attack damage struggle escape kick prompt3 late release3 support defeat down victory".split()
 FIELDS="seconds room hp enemy_hp shots hits assists damage_taken ammo reserve grabs escapes taps".split()
 
 
@@ -207,6 +207,10 @@ def recordings(folder,out,report,psp):
 
 def baseline_view(root,prior,item,images,margin,out):
     """Compare the two PSP builds only when the actual reference frame is identical."""
+    # EP15's "inspect" showed the enemy after activation. The PNG in
+    # that pair was still the pre-activation prompt. Never score across phases.
+    if item["event"]=="inspect" and prior and not prior.get("pre_activation"):
+        return ""
     if not prior or not prior.get("visual") or prior["Azahar"]["sha256"]!=item["Azahar"]["sha256"]:
         return ""
     name=item["event"]
@@ -246,6 +250,8 @@ def generate(psp,ref,out,margin=32,video=None,clips=None,baseline=None,clocks=No
     highlight=""
     for name in dict.fromkeys([*EVENTS,*logs[0],*logs[1]]):
         item={"event":name,"visual":None,"gameplay_delta":{}}
+        if name=="inspect" and "grate" in logs[1]:
+            item["pre_activation"]=True
         context=""
         if name in annotations:
             a=annotations[name]

@@ -294,7 +294,7 @@ function tableRow(target,items,current=false){
   $(target).append(tr);
 }
 $("parity").hidden=!data.parity;
-$("method").textContent="EP15 · "+fmt(probe.all.frames)+" host frames · Physical timing pending";
+$("method").textContent="EP16 · "+fmt(probe.all.frames)+" host frames · Physical timing pending";
 const panels=document.querySelectorAll("[data-panel]");
 function setPanel(name){
   for(const tab of panels){
@@ -442,7 +442,7 @@ $("pair").onchange=()=>{
 for(const id of ["enemy","gate"])$(id).onchange=ram;
 ram();
 const cost=source.world_16bit_bytes;
-$("weight").textContent=kib(pack.resident_bytes)+" pinned + "+kib(pack.stream_arena)+" room cache in RAM. EP15 contains "+fmt(pack.bytes)+" bytes on storage. Selected native levels add "+kib(cost.selected-cost["256"])+" over the 256 limit and save "+kib(cost["512"]-cost.selected)+" compared with all 512 levels. Six T8 maps preserve coverage and save another "+kib(cost.selected-source.world_stored_bytes)+" including their palettes. Smaller mips remain available in the distance.";
+$("weight").textContent=kib(pack.resident_bytes)+" pinned + "+kib(pack.stream_arena)+" room cache in RAM. EP16 contains "+fmt(pack.bytes)+" bytes on storage. Selected native levels add "+kib(cost.selected-cost["256"])+" over the 256 limit and save "+kib(cost["512"]-cost.selected)+" compared with all 512 levels. Six T8 maps preserve coverage and save another "+kib(cost.selected-source.world_stored_bytes)+" including their palettes. Smaller mips remain available in the distance.";
 Object.entries(pack.by_type).sort((a,b)=>b[1]-a[1]).forEach(([name,bytes])=>
   tableRow("ledger",[name[0].toUpperCase()+name.slice(1).replaceAll("_"," "),fmt(bytes),(100*bytes/pack.bytes).toFixed(2)+"%"]));
 </script>

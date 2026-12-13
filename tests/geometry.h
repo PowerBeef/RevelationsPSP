@@ -69,6 +69,8 @@ static void check_step(const Pack *p,Vec from,const Game *g) {
     Vec delta=sub((Vec){g->pos.x,g->y,g->pos.z},from);
     if (g->pos.room<3 || squared(delta.x,delta.z)<.000001f) return;
     const Scene *s=area(p,g->pos.room);
+    Point2 origin=light_bank(p,s)->origin;
+    from.x-=origin.x; from.z-=origin.z;
     typedef struct { float u,v; unsigned color; Vec at; } DrawVertex;
     for (unsigned i=0;i<s->count;i++) {
         const Batch *b=s->batch+i;
@@ -84,7 +86,7 @@ static void check_step(const Pack *p,Vec from,const Game *g) {
                 anchor.y+=.45f+.5f*level;
                 if (crosses(anchor,delta,a,b1,c)) {
                     fprintf(stderr,"Mesh crossing in room %u at %.2f %.2f %.2f\n",
-                        g->pos.room,anchor.x,anchor.y,anchor.z);
+                        g->pos.room,anchor.x+origin.x,anchor.y,anchor.z+origin.z);
                     abort();
                 }
             }

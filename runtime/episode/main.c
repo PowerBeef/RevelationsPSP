@@ -24,12 +24,12 @@ extern const unsigned char episode_data[];
 static Mixer mixer;
 #ifdef CAPTURE
 static volatile unsigned played;
-#ifdef ENCOUNTER
+#if defined(CAPTURE) && !defined(BENCH)
 static FILE *soundtrack;
 #endif
 #endif
 static Sounds sounds;
-#if defined(CAPTURE) || defined(PROFILE)
+#if defined(CAPTURE) || defined(PROFILE) || defined(STORY_TEST)
 #define FOLDER "ms0:/PSP/SAVEDATA/REVE02TEST"
 #else
 #define FOLDER "ms0:/PSP/SAVEDATA/REVE02"
@@ -54,7 +54,7 @@ static int audio_worker(SceSize n, void *data) {
             audio_error=true;
             break;
         }
-#ifdef ENCOUNTER
+#if defined(CAPTURE) && !defined(BENCH)
         if (soundtrack && fwrite(buf[page],4,1024,soundtrack)!=1024) audio_error=true;
 #endif
         MEASURE(unsigned next=now_us(); if (next-audio_time>35000) ++mix_late;
@@ -94,7 +94,7 @@ static void complete_tick(Game *g,unsigned old_tick) {
     if (g->door) ++sounds.door;
     if (g->stage==QUIET && g->fired) ++sounds.burst;
     else if (old_tick!=g->tick) combat_audio(&sounds,g);
-    if (g->damaged || (old_tick!=g->tick && g->stage==REVEAL && g->timer==REVEAL_TICKS))
+    if (g->damaged || (old_tick!=g->tick && g->stage==PURSUE && g->fight==REVEAL_TICKS))
         ++sounds.alarm;
     if (g->save) save_game(g);
     MEASURE(sample.step_us+=trace_lap());
@@ -111,6 +111,32 @@ static void resume_clock(void) {
     reset_input(true);
     MEASURE(sample.flags2|=2);
 }
+#ifdef EPISODE_FILMS
+#include "movie.h"
+static void screen_movie(Game *g,Movie clip) {
+    int result=play_movie(clip);
+    if (result==FILM_REJECTED) g->movie_error=120;
+    if (active_epoch!=resume_epoch) resume_clock();
+    else reset_input(true);
+}
+
+// Keep the simulation frozen across playback. Publish the fight checkpoint
+// on entry to controllable play. Confirm victory before the closing scene.
+static bool story_step(Game *g,unsigned before,unsigned previous) {
+    if (before==REVEAL && g->stage==PURSUE) {
+        screen_movie(g,galley_movie);
+        complete_tick(g,previous);
+        return true;
+    }
+    if (before==FALL && g->stage==CLEAR) {
+        complete_tick(g,previous);
+        poll_saves(g,true);
+        screen_movie(g,ending_movie);
+        return true;
+    }
+    return false;
+}
+#endif
 static void live_update(Game *g) {
     unsigned batches=0;
     if (active_epoch!=resume_epoch) resume_clock();
@@ -156,7 +182,13 @@ static void live_update(Game *g) {
                 service_load(g);
                 return;
             }
+#ifdef EPISODE_FILMS
+            unsigned before=g->stage;
+#endif
             game_step(g,command);
+#ifdef EPISODE_FILMS
+            if (story_step(g,before,previous)) return;
+#endif
             complete_tick(g,previous);
             if (menu!=(g->paused || g->map) || active_epoch!=resume_epoch) {
                 if (active_epoch!=resume_epoch) resume_clock();
@@ -192,7 +224,7 @@ static Command replay(Game *g) {
 }
 #endif
 
-#ifdef ENCOUNTER
+#if defined(CAPTURE) && !defined(BENCH)
 static bool write_frame(FILE *file) {
     void *buf=NULL;
     int width=0,fmt=0;
@@ -251,6 +283,10 @@ static bool confirmed_run(const Game *g) {
 }
 #endif
 
+#ifdef STORY_TEST
+#include "movie_test.h"
+#endif
+
 int main(int argc,char **argv) {
 #ifdef PROFILE
     unsigned boot_start=now_us();
@@ -269,7 +305,9 @@ int main(int argc,char **argv) {
     }
     prepare_actor_bounds(&episode);
 #ifdef GALLERY
+    counts_file=fopen("ms0:/geometry.txt","w");
     gallery();
+    if (counts_file) fclose(counts_file);
     stop_stream();
     sceGuTerm();
     sceKernelExitGame();
@@ -281,7 +319,7 @@ int main(int argc,char **argv) {
     Record record;
 #endif
     mixer.cursor=episode.samples*441;
-#ifdef ENCOUNTER
+#if defined(CAPTURE) && !defined(BENCH)
     soundtrack=fopen("ms0:/audio.s16le","wb");
     unsigned audio_start=0;
 #endif
@@ -305,13 +343,17 @@ int main(int argc,char **argv) {
     if (failure) fprintf(failure,"event,seconds,frame,taps,hp,ammo\n");
     unsigned written=0, missed=0, wait=0, lost_frames=0;
     bool losing=true;
+#else
+    unsigned written=0;
+    FILE *video=fopen("ms0:/inspection.bgr565","wb");
 #endif
     FILE *trace=fopen("ms0:/fight.csv","w");
     if (trace) fprintf(trace,"frame,tick,stage,timer,grabs,escapes,taps,hp,enemy_hp,ammo,shots,assists,aim_ticks,clear,moving,player_x,player_z,enemy_x,enemy_z,partner_x,partner_z,jill_clip,enemy_clip,partner_clip,vblanks,command_cross,partner_recoil,swing_cue,close_hit\n");
     FILE *events=fopen("ms0:/events.csv","w");
     if (events) fprintf(events,"event,seconds,room,hp,enemy_hp,shots,hits,assists,damage_taken,ammo,reserve,grabs,escapes,taps\n");
 #else
-    if (newest(slots,&episode,&record)>=0) restore(&g,&episode,&record);
+    bool restored=newest(slots,&episode,&record)>=0 && restore(&g,&episode,&record);
+    (void)restored;
 #endif
     if (!require_room(g.pos.room,-1,true)) {
         startup_error(boot_message);
@@ -328,6 +370,12 @@ int main(int argc,char **argv) {
         startup_error("CANNOT CREATE PROFILE LOG");
         quit=1;
     }
+#endif
+#ifdef STORY_TEST
+    if (!quit) story_test(&g,sound_ok,restored);
+    quit=1;
+#elif defined(EPISODE_FILMS)
+    if (!quit && !restored) screen_movie(&g,intro_movie);
 #endif
 #ifndef CAPTURE
     reset_input(true);
@@ -427,9 +475,9 @@ int main(int argc,char **argv) {
             if (events) fclose(events);
 #ifdef ENCOUNTER
             if (losing && failure) fclose(failure);
-            if (video) fclose(video);
             if (losing && miss) fclose(miss);
 #endif
+            if (video) fclose(video);
             quit=1;
             break;
         }
@@ -456,6 +504,11 @@ int main(int argc,char **argv) {
             continue;
         }
         if (write_frame(video)) written++;
+#else
+        if (g.stage==REVEAL) {
+            if (!g.fight) audio_start=played;
+            if (write_frame(video)) written++;
+        }
 #endif
         if (trace && g.pos.room==6 && g.stage!=QUIET)
             fprintf(trace,"%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%u,%u,%u,%u,%u,%u,%u\n",
@@ -498,8 +551,14 @@ int main(int argc,char **argv) {
         if (!g.pos.room && !(captured&32) && g.pos.x< -7.43f) { event="rail"; captured|=32; }
         if (!g.pos.room && !(captured&64) && g.pos.z<178.68f) { event="stairs"; captured|=64; }
         if (!g.pos.room && !(captured&128) && g.pos.z<171.3f) { event="crates"; captured|=128; }
+        if (at_drain(&g) && !(captured&16384)) { event="inspect"; captured|=16384; }
+        if (g.stage==REVEAL) {
+            if (g.fight==23) event="call";
+            if (g.fight==102) event="reply";
+            if (g.fight==145) event="dim";
+        }
         if (before!=g.stage) {
-            if (g.stage==REVEAL) event="inspect";
+            if (g.stage==REVEAL) event="grate";
             if (g.stage==PURSUE && before==REVEAL) event="ooze";
             if (g.stage==CATCHING && g.grab_no==2) event="attack";
             if (g.stage==GRABBED) event=g.grab_no==1?"prompt1":g.grab_no==2?"damage":"prompt3";
@@ -527,9 +586,7 @@ int main(int argc,char **argv) {
         if ((g.pos.done && ++cleared>12) || frame>4500 || g.stage==LOST) {
             if (events) fclose(events);
             if (trace) fclose(trace);
-#ifdef ENCOUNTER
             if (video && fclose(video)!=0) written=0;
-#endif
             capture("ms0:/end.raw");
             poll_saves(&g,true);
             int slot=newest(slots,&episode,&record);
@@ -542,6 +599,8 @@ int main(int argc,char **argv) {
                     frame,captured,g.pos.room,g.pos.done,loaded,sound_ok && !audio_error,played,peak);
 #ifdef ENCOUNTER
                 fprintf(out,"video_frames %u missed_frames %u missed_written %u audio_start %u\n",written,lost_frames,missed,audio_start);
+#else
+                fprintf(out,"inspection_frames %u audio_start %u\n",written,audio_start);
 #endif
                 fclose(out);
             }
@@ -552,7 +611,7 @@ int main(int argc,char **argv) {
     stop_saves(&g);
     stop_stream();
     if (sound_ok) sound_stop();
-#ifdef ENCOUNTER
+#if defined(CAPTURE) && !defined(BENCH)
     if (soundtrack) fclose(soundtrack);
 #endif
 #ifdef BENCH

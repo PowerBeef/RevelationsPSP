@@ -2,14 +2,7 @@
 #include "game.h"
 #include <string.h>
 
-enum {
-#define CUE(symbol,name,peak) SOUND_##symbol,
-#include "sounds.inc"
-#undef CUE
-    SOUND_COUNT
-};
 enum { JILL, PARKER, FOE, VOICE, IMPACT, CHANNELS };
-typedef struct { unsigned data,count,step; } Clip;
 typedef struct { unsigned command,position; } Voice;
 
 typedef struct {
@@ -30,6 +23,11 @@ static inline void trigger(Sounds *sounds,unsigned channel,unsigned id) {
 }
 
 static inline void combat_audio(Sounds *sounds,const Game *g) {
+    if (g->stage==REVEAL) {
+        if (g->fight==DRAIN_CALL) trigger(sounds,VOICE,SOUND_INSPECT);
+        if (g->fight==DRAIN_ANSWER) trigger(sounds,VOICE,SOUND_REPLY);
+        return;
+    }
     if (g->fired) trigger(sounds,JILL,SOUND_SHOT);
     if (g->assisted) trigger(sounds,PARKER,SOUND_SHOT);
     if (g->blade==BLADE_TICKS-BLADE_CUE) trigger(sounds,JILL,SOUND_SWING);
