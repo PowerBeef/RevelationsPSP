@@ -4,7 +4,7 @@ For daily work, start with [the development workflow](DEVELOPMENT.md). This plan
 
 **Decision** — Build a native PSP runtime and a desktop content converter. The playable portion of Episode 1 connects seven rooms. Its two PPSSPP replays pass the measured first-encounter timing checks. Verify additional play styles, checkpoint reloading and performance on a physical PSP-1000 before expanding the scope.
 
-**Current milestone** · The [EP16 checkpoint](#ep16-checkpoint) covers the seven-room renderer, the drain sequence and local movie playback. The remaining work includes alternate galley angles, a complete movie rerun, fresh performance traces and [PSP-1000 validation](IMPLEMENTATION.md#physical-psp-protocol). See the [EP04 study](GRAPHICS_OVERHAUL.md), [hardware guide](PSP_HARDWARE.md) and [local graphics audit](../build/graphics-audit/index.html) for the design tradeoffs.
+**Current milestone** · The [EP16 checkpoint](#ep16-checkpoint) covers the seven-room renderer, the drain sequence and local movie playback. The remaining work includes checking moving galley views for residual flicker, collecting fresh performance traces and completing [PSP-1000 validation](IMPLEMENTATION.md#physical-psp-protocol). See the [EP04 study](GRAPHICS_OVERHAUL.md), [hardware guide](PSP_HARDWARE.md) and [local graphics audit](../build/graphics-audit/index.html) for the design tradeoffs.
 
 **Reference** — US Rev. 00, CTR-P-ABRE, program ID `0004000000060200`. The source is the supplied 4 GiB card image, identified by [its recorded hash](inventory.json). No engine source, authoring project or original build system was present. If compatible source becomes available, first evaluate reuse of gameplay, serialization and asset exporters. Retain the PSP platform layer, budgets and acceptance tests either way.
 
@@ -156,7 +156,7 @@ The [inventory](inventory.json) attributes 1,545,156,540 bytes to 12,947 loose M
 
 ### EP16 checkpoint
 
-**Paused 2026-12-12, Toronto.** The current playable section ends after the first galley encounter. The latest complete gameplay review is `ep16-final`. It matched 35 reference images and passed all seven qualified HUD timing checks. The largest absolute delta was 65 ms. Image coverage measures which events were captured. Camera framing, lighting and hand placement still differ from the reference.
+**EP16 Playtest 02.** Development is paused after the first galley encounter. The latest complete gameplay review is `ep16-playtest02-suit-resume`. It covered 35 reference pairs and passed all seven qualified HUD timing checks. The largest absolute delta was 65 ms. Image coverage measures which events were captured. Camera framing, lighting and hand placement still differ from the reference.
 
 | Overhaul step | Evidence at this checkpoint | Remaining check |
 | --- | --- | --- |
@@ -164,19 +164,28 @@ The [inventory](inventory.json) attributes 1,545,156,540 bytes to 12,947 loose M
 | 2. Props | The chained hatch uses three prop draws. The new drain cover, two voices, subtitles and fade have separate review frames. | Inspect the hinge and grate on the LCD. |
 | 3. Simulation | The 30 Hz clock passed the stall tests. The rendering fix preserved the route events and combat trace. | Measure live pad latency and interrupted play on hardware. |
 | 4. Streaming | The host exercised 120 transitions. PPSSPP rejected an incomplete archive, a bad first room and a failed crossing without advancing the save. | Test slow storage and rapid reversals on a PSP. |
-| 5. Geometry and visibility | The lower passage seam and galley aim fixes passed 229 color views and 229 surface views against full geometry on each of two PPSSPP renderers. | Run the additional positions and moving approaches below. |
-| 6. Lighting and materials | Room lighting, shadows and material passes are active. [The aim test](IMPLEMENTATION.md#galley-aim) measured 308 surface reversals over 51 frames in software, down from 72,280. | Compare sustained suit and matte costs and inspect dark scenes on the LCD. |
+| 5. Geometry and visibility | The lower passage seam and galley aim fixes passed 229 color views and 229 surface views against full geometry on each of two PPSSPP renderers. | Separate camera motion from residual surface flicker in the completed sweeps. |
+| 6. Lighting and materials | Room lighting, shadows and material passes are active. [The aim test](IMPLEMENTATION.md#galley-aim) measured 308 surface reversals over 51 frames in software, down from 72,280. | The [cold-start suit check](IMPLEMENTATION.md#suit-color-after-a-cold-start) passed. Compare sustained suit and matte costs and inspect dark scenes on the LCD. |
 | 7. Characters and camera | The encounter replay covered defeat, retry, three escapes and victory. The vector check compared 1,426,083 positions with the scalar path. | Recheck off-route contact, occlusion and real controls. |
 | 8. Physical validation | **Pending.** No PSP was available. | Follow the [device protocol](IMPLEMENTATION.md#physical-psp-protocol) and report console measurements separately. |
 
-**Movies.** The short accelerated run passed pause, skip, recovery and cold reload. An earlier EP16 build completed all six movies. In the latest full run the three route movies completed before testing paused during the long stress clip. That run has no completed review. The [reference check](PARITY.md#drain-inspection-and-movies) supports a two-tick picture delay for the galley and ending excerpts.
+**Movies and demos.** The private EBOOT and ISO were verified under `EP16-Playtest-02`. The completed Vulkan run `ep16-playtest02-full-vulkan` covered all six streams, failure cases and cold reload. The short `ep16-playtest02-suit-story` run verified the later suit build. Both reported zero dropped frames and zero starvations. The earlier interrupted movie run is historical. The [reference check](PARITY.md#drain-inspection-and-movies) supports a two-tick picture delay for the galley and ending excerpts.
 
 ### Resume EP16
 
-1. Start with `git status --short --branch`, `make doctor` and [the development workflow](DEVELOPMENT.md). On the original workstation, `build/overhaul/ep16/RESUME.md` lists the private captures, experimental fixtures and run names. Use the completed `ep16-final` review as the baseline and leave the interrupted stick intact.
-2. Run the prepared galley stress comparison on separate sticks. Cover 14 legal starting positions and four moving approaches with 6/15 at the combat checkpoint. Match inputs, positions and first-person frames before comparing the refrigerator note and backsplash. The standard `make gallery-coverage-check` exercises the original aim trajectory only.
-3. Rerun `make story-check RUN=ep16-cinema-next` from the start, then `make story-verify RUN=ep16-cinema-next`. Require all six movies, the deliberate error cases and cold reload. Choose fresh names if a directory already exists.
-4. Run `make profile-run RUN=ep16-timed`, `make soak-run RUN=ep16-steady` and `make material-study RUN=ep16-coat` separately from captures. Test live controls, reverse travel and an older checkpoint. Keep emulator and physical results separate.
+1. Follow the [fresh-clone checklist](DEVELOPMENT.md#resume-from-a-fresh-clone). If the private backup is available, use `build/reviews/ep16-playtest02-suit-resume-20261213T033800694986Z` as the next `BASELINE`. The shorter run named `ep16-playtest02-suit` was interrupted.
+2. **Restart profiling with a new run name.** The interrupted `ep16-playtest02-timed` trace lacks a final report. Keep it for diagnosis. After configuring PSPDEV and PPSSPP, run the following separately from captures, one at a time. Check the names are unused.
+
+```sh
+make profile-run RUN=ep16-playtest02-timed-r2
+make material-study RUN=ep16-playtest02-coat-r2
+make soak-run RUN=ep16-playtest02-steady-r2
+```
+
+3. Reuse the [completed galley sweeps](IMPLEMENTATION.md#galley-aim) before recording more. Examine angled cases 7 and 13, then moving cases 14–17. Compare the note and backsplash after compensating for camera movement. The ordinary gallery check covers only the original aim trajectory.
+4. Test live controls, reverse travel, off-route contact and a previous checkpoint. Preserve the distinction between emulator results and [physical validation](IMPLEMENTATION.md#physical-psp-protocol).
+
+### Production phases
 
 The estimates below are planning ranges for a small experienced team with dedicated engineering and QA time. They assume access to the supplied image and reference play, with no engine source. Treat the first playable section as a funding decision. The hardest uncertainty is the effort to reproduce event and actor behavior. A full production date needs measured throughput.
 

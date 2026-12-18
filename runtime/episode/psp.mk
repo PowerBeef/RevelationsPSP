@@ -16,6 +16,21 @@ BUILD_PRX = 1
 PSP_LARGE_MEMORY = 0
 PSP_EBOOT_PSAR = ../Episode1/rooms.bin
 PSP_EBOOT_TITLE = Revelations - Into the Depths
+ifeq ($(EPISODE_DEMO),1)
+ifneq ($(CAPTURE)$(PROFILE)$(STORY_TEST)$(BENCH)$(GALLERY),)
+$(error The interactive demo cannot include a capture or diagnostic mode)
+endif
+CFLAGS += -DEPISODE_DEMO
+PSP_EBOOT_TITLE = Revelations - Episode 1 Demo
+SFOFLAGS += -s DISC_ID=RVEP00001
+endif
+ifeq ($(EPISODE_DISC),1)
+ifeq ($(filter 1,$(EPISODE_DEMO) $(STORY_TEST)),)
+$(error A disc build requires the playable demo or the isolated movie tests)
+endif
+CFLAGS += -DEPISODE_DISC
+SFOFLAGS += -s CATEGORY=UG
+endif
 EXTRA_TARGETS = EBOOT.PBP
 ifeq ($(CAPTURE),1)
 CFLAGS += -DCAPTURE
@@ -33,6 +48,9 @@ CFLAGS += -DSIMPLE_LEAD
 endif
 ifeq ($(DIRECT_MAPS),1)
 CFLAGS += -DDIRECT_MAPS
+endif
+ifeq ($(DEFER_LEAD_MAP),1)
+CFLAGS += -DDEFER_LEAD_MAP
 endif
 ifeq ($(SMALL_MAPS),1)
 CFLAGS += -DSMALL_MAPS

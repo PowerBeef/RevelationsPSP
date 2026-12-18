@@ -2,13 +2,15 @@
 
 A native PSP homebrew prototype of the opening of *Resident Evil Revelations*. The playable route connects **seven rooms** from the boarding deck to the first galley encounter. It targets the PSP-1000 at 480 × 272 with a 30 Hz simulation.
 
-**Source only.** This repository contains the engine, conversion tools, tests and engineering notes. Building the playable section requires your own compatible US Rev. 00 card image. Game data, recordings, saves and playable EBOOTs stay local.
+**Source only.** This repository contains the engine, conversion tools, tests and engineering notes. Building the playable section requires your own compatible US Rev. 00 card image. Game data, recordings, saves, EBOOTs and ISOs stay local.
 
-[Build the episode](#episode-build-and-tests) · [Play and controls](#play-the-opening-route) · [Roadmap and resume checklist](docs/PORT_PLAN.md#ep16-checkpoint) · [EP16 implementation](docs/IMPLEMENTATION.md) · [Development workflow](docs/DEVELOPMENT.md) · [Reference capture](docs/PARITY.md)
+[Resume from a fresh clone](docs/DEVELOPMENT.md#resume-from-a-fresh-clone) · [Build the episode](#episode-build-and-tests) · [Playtest demo](#private-playtest-demo) · [Play and controls](#play-the-opening-route) · [Roadmap and resume checklist](docs/PORT_PLAN.md#ep16-checkpoint) · [EP16 implementation](docs/IMPLEMENTATION.md) · [Development workflow](docs/DEVELOPMENT.md) · [Reference capture](docs/PARITY.md)
 
 ## Current status
 
-EP16 is the current **pack format**. The prototype covers the opening section of Episode 1 through victory in the galley. It includes the following features.
+**EP16 Playtest 02** is the latest reviewed checkpoint. EP16 is the pack format. The private EBOOT and movie ISO share the demo save slots. The [cold-start test](docs/IMPLEMENTATION.md#suit-color-after-a-cold-start) verified matching suit colors after starting on deck or loading the dining room. Next up are a fresh timed profile, a cost comparison for the suit highlights and a five-route soak.
+
+The prototype covers the opening section of Episode 1 through victory in the galley. It includes the following features.
 
 - **Exploration** with two-way hatches, collision, stairs, a route map and alternating checkpoints.
 - **The chained deck hatch** with a focus view, breakable lock, animated chain and hinged door.
@@ -22,6 +24,8 @@ Some props, effects, dialogue and music, other cinematics, additional languages 
 The host graphics audit counts 36 draw calls at the first lock prompt, down from 134 in EP04. The scripted route peaks at 19,604 world triangles per frame. The renderer now uses room-local coordinates to stabilize overlapping surfaces when Jill aims in the kitchen. The [galley test](docs/IMPLEMENTATION.md#galley-aim) checks 51 consecutive aiming frames. See [measurements and limits](docs/IMPLEMENTATION.md#measurements) for the test conditions and interpretation.
 
 ## Source-only checkout
+
+To return after removing a working folder, follow the [restore checklist](docs/DEVELOPMENT.md#resume-from-a-fresh-clone) before rebuilding. Git contains the complete source checkpoint. A previous take, exact playtest builds and in-game progress require a separate private copy. A new checkout can still run the portable tests without these files.
 
 Use Git, Make, Python 3.10+ and a host C11 compiler. The following checks work without a card image, PSP SDK or emulator. Review the [Git hooks](.githooks) before enabling them in each clone.
 
@@ -62,6 +66,32 @@ The [reader](tools/card.py) opens the image read-only and checks its SHA-256 aga
 Run `make story` with FFmpeg installed to build the game and convert the three movies. Keep `INTRO.RVM`, `GALLEY.RVM` and `ENDING.RVM` beside `EBOOT.PBP` in the same folder. Together they add about 79 MiB. The game looks for each file separately. Missing movies are skipped, and a damaged stream returns to play with a warning. `make episode` leaves existing movie files in place.
 
 The opening plays on a fresh boot with no valid checkpoint. Inspecting the drain plays the galley scene once before the combat checkpoint. Victory saves before the closing scene. During a movie press **Start** to pause or resume and **Cross** to skip. A retry or restored combat checkpoint resumes the fight directly.
+
+### Private playtest demo
+
+`make demo` builds `build/episode-demo/EBOOT.PBP`. This is the interactive seven-room route with the title **Revelations - Episode 1 Demo**. It includes the room archive and runs without any other files. All demo formats read and write `PSP/SAVEDATA/REVE02DEMO`, separate from the regular game and automated runs.
+
+For a **single file with all three movies**, build the game ISO with a local card image, PSPDEV, FFmpeg and `bsdtar` from libarchive. Use a fresh run name for each build.
+
+```sh
+make demo-iso RUN=playtest-01
+make demo-iso-verify RUN=playtest-01
+```
+
+Open `build/isos/playtest-01/Revelations-EP16-Demo.iso` directly in PPSSPP. Keep the ISO intact. The opening, galley and ending scenes play from the image. The matching `SHA256SUMS` file lets you check a transfer. The EBOOT and ISO share in-game checkpoints, so use a fresh test profile to watch the opening if another demo already saved. Back up `REVE02DEMO` before switching devices. Keep all builds local and private.
+
+When upgrading either demo, exit the previous session and start the new file directly. An old emulator save state can restore the earlier renderer, including the [blue and white patches on Jill's suit](docs/IMPLEMENTATION.md#suit-color-after-a-cold-start). Keep using the in-game checkpoint.
+
+For an **EBOOT installation**, prepare both ZIPs with the same card image, PSPDEV and FFmpeg.
+
+```sh
+make demo-kit RUN=playtest-01
+make demo-verify RUN=playtest-01
+```
+
+Under `build/demos/playtest-01/`, `Revelations-EP16-Demo.zip` includes the three route movies and `Revelations-EP16-Core.zip` contains only the EBOOT. The folder also contains the unpacked installation, `PLAYTEST.txt` and `SHA256SUMS`. Verification reopens both ZIPs, checks their file lists and hashes, and works offline without rebuilding.
+
+Extract **one** package per device. In PPSSPP, open `PSP/GAME/REVDEMO/EBOOT.PBP` directly. On a homebrew-capable PSP, copy the `REVDEMO` folder into `PSP/GAME/` on the test stick. Preserve any existing game folder and checkpoints first. Use a fresh folder for Core so an older installation cannot supply the movies. For a quick galley test, press **Start**, then **D-pad Up**. Keep the ZIPs and extracted files private.
 
 ### Local tests
 
@@ -113,12 +143,13 @@ The replay uses isolated profiles and `REVE02TEST` saves. The full review also n
 
 ### Rendering and performance checks
 
-`make graphics-audit` produces `build/graphics-audit/index.html` using only the host tools and compatible image. The following commands launch PPSSPP. Run them separately so framebuffer capture work stays out of the timing runs.
+`make graphics-audit` produces `build/graphics-audit/index.html` using only the host tools and compatible image. The following checks use PPSSPP except for the offline story reference comparison. Run them separately so framebuffer capture work stays out of the timing runs.
 
 ```sh
 make gallery-check RUN=rooms          # Compare 229 native views with and without cell rejection
 make gallery-coverage-check RUN=ids   # Check visible surface IDs separately from shading
-make gallery-accelerated-check RUN=gpu  # Repeat the color comparison on the accelerated renderer
+make gallery-accelerated-check RUN=gpu  # Accelerated color pair plus the cold-start suit check
+make gallery-suit-check RUN=suit     # Run just the accelerated suit check
 make story-quick RUN=playback         # Check movie transitions, recovery and cold reload
 make story-check RUN=full-movies      # Play all three route movies and three stress cases
 make story-reference RUN=sync         # Check picture timing against the local Azahar take

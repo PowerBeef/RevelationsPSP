@@ -8,6 +8,10 @@ EP16 identifies the local pack format for the seven-room route. The measurements
 
 [The episode converter](../tools/episode.py) reads the supported US Rev. 00 image and builds one logical pack. The PSP build embeds a resident prefix in the program and places the room pages in the PBP's PSAR section. Keep the complete EBOOT together when moving a build. A change to the layout needs matching updates to the converter, readers, build dependencies, pack identity and tests.
 
+The [private demo](../README.md#private-playtest-demo) also supports a game ISO. Its `PSP_GAME/SYSDIR/EBOOT.BIN` is a separate PSP module with the same resident prefix. It reads the same page data from offset zero of `disc0:/PSP_GAME/USRDIR/ROOMS.BIN`. The movie reader resolves all three siblings from that archive path. Saves stay under `ms0:/PSP/SAVEDATA/REVE02DEMO` in both demo formats. [The exporter](../tools/demo_iso.py) checks the pack split, executable, movie identities and exact disc file list before saving the checksum. The layout follows [PPSSPP’s game loader](https://github.com/hrydgard/ppsspp/blob/master/Core/PSPLoaders.cpp) and [disc type detection](https://github.com/hrydgard/ppsspp/blob/master/Core/Loaders.cpp). Physical ISO loader compatibility remains untested.
+
+Both [EBOOT](../tools/demo.py) and [ISO](../tools/demo_iso.py) verification read the indexed fields in `PARAM.SFO`. They check bootability, title, ID, memory mode and launch category. The EBOOT uses `MG` and must contain its own room archive reader. The ISO uses `UG` and must reference the disc archive. Matching the pack and demo save slots alone cannot distinguish these two programs. The exporter also checks for all three movie names in the executable.
+
 | Allocation | EP16 size | Lifetime and ownership |
 | --- | ---: | --- |
 | Resident prefix | 5,738,688 bytes | Part of the program, including collision, poses and cues |
@@ -26,6 +30,21 @@ The two pack sections total **22,257,216 bytes** on disk before program and cont
 - [Surfaces](../tools/surfaces.py), [palettes](../tools/palette.py), [lighting](../tools/illumination.py) and [zones](../tools/zones.py) prepare batches and visibility data for the fixed-function renderer. Test overlays and surfaces behind the camera near plane as well as opaque geometry.
 - [Motion conversion](../tools/motion.py) supplies the poses used by [skinning](../runtime/episode/skin.h). The renderer adds contact shadows and material passes. The suit reflection is enabled by default. Compare it with the matte build before changing the texture or vertex budgets.
 
+### Suit color after a cold start
+
+In PPSSPP 2.0 with Vulkan, loading a dining-room checkpoint could leave bright blue and white blocks on Jill's shoulder, back and belt in the galley. The same camera and pose looked correct after starting on deck. The defect occurred in the EBOOT and ISO. Forcing each mip level separately isolated the problem to the 256 × 256 level of `pl1010_skin_BM`. The 512 × 512 and 128 × 128 levels rendered correctly. The staged texture bytes matched the pack and turning off the reflection left the defect visible.
+
+[The renderer](../runtime/episode/display.h) submits the suit texture chain before the room textures on the first scene after [staging](../runtime/episode/stream.h). A bind alone can be deferred until a draw, so a one-pixel sprite triggers the upload before the normal clear. This keeps the original mip levels and material passes. The underlying cause inside the emulator has not been confirmed.
+
+Run `make gallery-suit-check RUN=suit-a` with a fresh name. [The fixture](../runtime/episode/gallery.h) starts on deck and in the dining room on separate sticks, then renders the same three galley poses. `make gallery-accelerated-check` includes this check with a `-suit` suffix. Use `DEFER_LEAD_MAP=1` with a separate run name to reproduce the previous order. A nonzero count fails the check. Compare the deck control with the new deck frames as well, since two identical incorrect frames would also pass.
+
+| PPSSPP 2.0 Vulkan, 480 × 272 | Standing | Walking | Settled |
+| --- | ---: | ---: | ---: |
+| Previous order, visible pixels that differed by starting room | 5,104 | 4,740 | 4,433 |
+| Early submission, visible pixels that differed by starting room | 0 | 0 | 0 |
+
+The original deck-start frames were unchanged. Separate local checks matched each pair at 1× and 2× with the PSP-1000 profile and 1× and 3× with the Slim profile. These comparisons use the visible 480 × 272 pixels returned by the game at each internal resolution. The same poses still need a hardware check.
+
 ### Galley aim
 
 Start at the galley combat checkpoint with 6/15 in the focused replay. Compare the note on the refrigerator at left and the backsplash above the counter at right as the camera moves into aim. The old build alternated which nearly overlapping surface won the depth test. This also happened with all room cells drawn. Moving the near plane from 0.105 m to 0.38 m obscured the hands. Changing material order alone left unstable surfaces.
@@ -40,7 +59,11 @@ The [gallery](../tools/gallery.py) captures 54 successive poses. The first 51 ke
 | EP16, software | 286–324 | 2 | 38 | 308 | 21 |
 | EP16, accelerated | 286–322 | 3 | 36 | 179 | 13 |
 
-These are local measurements of one matched shot sequence. See the [PSPSDK GU API](https://pspdev.github.io/pspsdk/group__GU.html) for depth and texture state. Test the first-person transition and free aim on the console LCD.
+**Additional Playtest 02 evidence.** The saved study in `build/overhaul/ep16/matrix/` covers 14 starting positions and four moving approaches with 6/15 rounds. Each control and candidate run on software and Vulkan contains 918 frames. The folder named `metal` used Vulkan. All four position logs matched. Each run has 887 first-person frames and 851 valid triples within the same case and camera mode. For the projected interior of the refrigerator note, the software control showed interference in 456 of 868 visible frames. The candidate showed zero. Both Vulkan runs showed zero. This separate measurement uses visible frames, while the table counts pixel reversals.
+
+Use `build/demo-checks/EP16-Playtest-02/` for `note-results.json`, `sweep-results.json` and `inspect_sweep.py`. Check the view's eye and focus in `positions.csv`, the 38° vertical field of view and the surface IDs in `surfaces.txt` against [the texture study](../tools/texture_study.py). Reproject stationary surfaces across the camera movement before interpreting remaining reversals. The helper scripts and raw captures are private. Their original output paths may already exist.
+
+The table contains local measurements of one matched shot sequence. See the [PSPSDK GU API](https://pspdev.github.io/pspsdk/group__GU.html) for depth and texture state. Test the first-person transition and free aim on the console LCD.
 
 ### Lower passage and visibility
 

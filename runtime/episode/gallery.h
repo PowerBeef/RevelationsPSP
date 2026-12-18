@@ -31,7 +31,33 @@ static void pose_view(Game *g,const char *name,const Camera *angle) {
 
 static void still(Game *g,const char *name) { pose_view(g,name,NULL); }
 
+// A cold dining-room boot can bind the lead's texture differently from
+// a deck boot. Compare identical galley poses after each first scene.
+static void suit_views(int entry) {
+    Game g;
+    if (entry!='D' && entry!='R') return;
+    if (!place(&g,&episode,entry=='D'?start:doors[11].landing)) return;
+    still(&g,"entry");
+    if (!place(&g,&episode,doors[10].landing)) return;
+    reset_view();
+    continuous=true;
+    for (int t=0;t<=66;t++) {
+        advance(&g,&episode,(Command){.forward=t>=40 && t<62});
+        if (t==26) still(&g,"stand");
+        else if (t==56) still(&g,"walking");
+        else if (t==66) still(&g,"settled");
+        else pose_tick(&episode,&g);
+    }
+}
+
 static void gallery(void) {
+    FILE *probe=fopen("ms0:/suit.mode","r");
+    if (probe) {
+        int entry=fgetc(probe);
+        fclose(probe);
+        suit_views(entry);
+        return;
+    }
     Game g;
     if (!place(&g,&episode,start)) return;
     still(&g,"deck");

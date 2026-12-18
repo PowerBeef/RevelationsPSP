@@ -247,6 +247,69 @@ def compare(optimized,full):
     print(len(views[0]),"matched native fixtures with and without cell rejection")
 
 
+def export_views(root,views):
+    stick=root/"stick"
+    args=["ffmpeg","-v","error","-f","rawvideo","-s","512x272","-pix_fmt","bgr565le",
+          "-i","pipe:0","-vf","crop=480:272:0:0","-start_number","1",root/"still-%03d.png"]
+    with subprocess.Popen(args,stdin=subprocess.PIPE) as batch:
+        for view in views:
+            batch.stdin.write((stick/(view+".raw")).read_bytes())
+        batch.stdin.close()
+        if batch.wait():
+            raise subprocess.CalledProcessError(batch.returncode,args)
+    for i,view in enumerate(views,1):
+        (root/f"still-{i:03}.png").rename(root/(view+".png"))
+
+
+SUIT_VIEWS=("entry","stand","walking","settled")
+
+
+def suit_delta(deck,dining):
+    def view(stick,name):
+        path=stick/(name+".raw")
+        replay.check_frame(path)
+        return colors(path)
+    if view(deck,"entry")==view(dining,"entry"):
+        raise ValueError("suit test needs different starting rooms")
+    delta={}
+    for name in SUIT_VIEWS[1:]:
+        a,b=view(deck,name),view(dining,name)
+        delta[name]=sum(x!=y for x,y in zip(a,b,strict=True))
+    return delta
+
+
+def suit_check(name,emulator):
+    command=shutil.which(emulator)
+    if not command:
+        raise ValueError("set PPSSPP to the PPSSPPSDL executable")
+    root=ROOT/replay.run_path(name).name
+    root.mkdir(parents=True)
+    app=Path("build/gallery/EBOOT.PBP")
+    pack=replay.PACK.read_bytes()
+    program=replay.verify_pbp(app,pack,replay.pages.validate(pack))
+    source=replay.source_id()
+    result=dict(program=program,source=source,emulator=replay.digest(Path(command)),
+                profile=replay.settings(True),frames={})
+    for room,marker in (("deck","D"),("dining","R")):
+        path=root/room
+        stick=path/"stick"
+        ini=replay.profile(stick,accelerated=True)
+        (stick/"suit.mode").write_text(marker,encoding="ascii")
+        with (path/"run.log").open("xb") as log:
+            subprocess.run([command,"--windowed","--pause-menu-exit","--memstick",stick.absolute(),
+                            app.absolute()],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=90)
+        replay.verify_profile(ini,accelerated=True)
+        if replay.digest(app)!=program or replay.source_id()!=source:
+            raise ValueError("build changed while testing suit startup")
+        result["frames"][room]={v:replay.digest(stick/(v+".raw")) for v in SUIT_VIEWS}
+        export_views(path,SUIT_VIEWS)
+    result["pixels"]=suit_delta(root/"deck/stick",root/"dining/stick")
+    if any(result["pixels"].values()):
+        raise ValueError(f"galley suit changed with starting room: {result['pixels']}")
+    (root/"suit.json").write_text(json.dumps(result,indent=2)+"\n")
+    print("Deck and dining starts match across all three native galley views",root)
+
+
 def generate(name,emulator,mode='gallery',accelerated=False):
     command=shutil.which(emulator)
     if not command:
@@ -276,16 +339,7 @@ def generate(name,emulator,mode='gallery',accelerated=False):
     proof=evidence(root)
     if "geometry" not in proof:
         raise ValueError("missing triangle counts in new capture")
-    args=["ffmpeg","-v","error","-f","rawvideo","-s","512x272","-pix_fmt","bgr565le",
-          "-i","pipe:0","-vf","crop=480:272:0:0","-start_number","1",root/"still-%03d.png"]
-    with subprocess.Popen(args,stdin=subprocess.PIPE) as batch:
-        for view in VIEWS:
-            batch.stdin.write((stick/(view+".raw")).read_bytes())
-        batch.stdin.close()
-        if batch.wait():
-            raise subprocess.CalledProcessError(batch.returncode,args)
-    for i,view in enumerate(VIEWS,1):
-        (root/f"still-{i:03}.png").rename(root/(view+".png"))
+    export_views(root,VIEWS)
     if mode=="gallery-vector":
         positions,error=(stick/"skin.txt").read_text().split()
         if int(positions)<10000 or not 0<=float(error)<=.00001:
@@ -302,15 +356,18 @@ if __name__=="__main__":
     parser.add_argument("--run",default="")
     parser.add_argument("--emulator",default=replay.EMU)
     parser.add_argument("--accelerated",action="store_true")
+    parser.add_argument("--suit",action="store_true")
     parser.add_argument("--build",default="gallery",choices=("gallery","gallery-full","gallery-raw",
                         "gallery-ids","gallery-ids-full","gallery-small",
                         "gallery-vector","gallery-scalar","gallery-rigid","gallery-compact","gallery-matte"))
     parser.add_argument("--compare",nargs=2,metavar=("OPTIMIZED","FULL"))
     args=parser.parse_args()
     try:
-        if args.compare:
+        if args.suit:
+            suit_check(args.run,args.emulator)
+        elif args.compare:
             compare(*args.compare)
         else:
             generate(args.run or replay.timestamp(),args.emulator,args.build,args.accelerated)
-    except (ValueError,OSError,subprocess.CalledProcessError) as error:
+    except (ValueError,OSError,subprocess.SubprocessError) as error:
         sys.exit(f"Gallery failed. {error}")

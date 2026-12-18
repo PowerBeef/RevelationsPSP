@@ -31,6 +31,9 @@ static FILE *soundtrack;
 static Sounds sounds;
 #if defined(CAPTURE) || defined(PROFILE) || defined(STORY_TEST)
 #define FOLDER "ms0:/PSP/SAVEDATA/REVE02TEST"
+#elif defined(EPISODE_DEMO)
+// A playtest must neither resume nor overwrite a developer's live saves.
+#define FOLDER "ms0:/PSP/SAVEDATA/REVE02DEMO"
 #else
 #define FOLDER "ms0:/PSP/SAVEDATA/REVE02"
 #endif
@@ -115,6 +118,8 @@ static void resume_clock(void) {
 #include "movie.h"
 static void screen_movie(Game *g,Movie clip) {
     int result=play_movie(clip);
+    // A long movie can evict the suit texture before the next world pass.
+    lead_map_pending=true;
     if (result==FILM_REJECTED) g->movie_error=120;
     if (active_epoch!=resume_epoch) resume_clock();
     else reset_input(true);

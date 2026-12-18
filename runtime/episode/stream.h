@@ -2,8 +2,8 @@
 #include "pages.h"
 #include <pspge.h>
 
-// The PSAR component of the same PBP holds raw pageable segments. Seek and
-// verify on one lower-priority thread. Only the main thread publishes pages.
+// Raw pages live in the PBP's PSAR or the disc's ROOMS.BIN. Seek and verify
+// on one lower-priority thread. Only the main thread publishes pages.
 static PageCache room_cache;
 static PagePlan transfer;
 static SceUID pool_id=-1,loader=-1,load_signal=-1,load_done=-1;
@@ -26,7 +26,9 @@ _Static_assert(HOT_START+HOT_BYTES<=2*1024*1024,"GE memory partition");
 typedef struct { unsigned key,length; uint8_t *base; } HotTexture;
 static HotTexture hot[16];
 static unsigned hot_n,hot_bytes;
+static bool lead_map_pending;
 static void stage_maps(void) {
+    lead_map_pending=true;
     hot_bytes=hot_n=0;
 #ifndef DIRECT_MAPS
     uint8_t *vram=sceGeEdramGetAddr();
@@ -67,12 +69,19 @@ static bool archive_at(const char *path) {
     if (!path || !*path) return false;
     SceUID fd=sceIoOpen(path,PSP_O_RDONLY,0);
     if (fd<0) return false;
+#ifdef EPISODE_DISC
+    // Disc files start at byte zero. Movies are siblings of the room archive.
+    bool ok=sceIoLseek32(fd,0,PSP_SEEK_END)==(int)(episode.size-episode.resident);
+    sceIoClose(fd);
+    if (ok) { archive_path=path; archive_start=0; }
+#else
     uint32_t pbp[10];
     bool ok=sceIoRead(fd,pbp,sizeof pbp)==sizeof pbp && pbp[0]==0x50425000 &&
         pbp[9]>sizeof pbp && pbp[9]<(64u<<20) &&
         sceIoLseek32(fd,0,PSP_SEEK_END)==(int)(pbp[9]+episode.size-episode.resident);
     sceIoClose(fd);
     if (ok) { archive_path=path; archive_start=pbp[9]; }
+#endif
     return ok;
 }
 static bool load_pages(void) {
@@ -161,7 +170,12 @@ static bool start_stream(const char *path) {
     boot_message="INVALID EPISODE INDEX";
     if (!page_catalog(&episode)) return false;
     boot_message="ROOM ARCHIVE IS MISSING OR INCOMPLETE";
+#ifdef EPISODE_DISC
+    (void)path;
+    if (!archive_at("disc0:/PSP_GAME/USRDIR/ROOMS.BIN")) return false;
+#else
     if (!archive_at(path) && !archive_at("EBOOT.PBP")) return false;
+#endif
     boot_message="UNABLE TO ALLOCATE ROOM CACHE";
     prepare_crc();
     stage_maps();

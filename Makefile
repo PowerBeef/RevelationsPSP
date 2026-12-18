@@ -13,6 +13,11 @@ help:
 	@echo '  doctor             Show tool, input and reference availability'
 	@echo '  check              Source-only checks, synthetic tests and controls'
 	@echo '  host-check         Check sources, cook locally, test Episode 1 and audit graphics'
+	@echo '  demo               Build one playable EBOOT with independent demo saves'
+	@echo '  demo-kit           Package private playtest ZIPs with and without movies'
+	@echo '  demo-verify        Verify an exported demo and both ZIPs offline'
+	@echo '  demo-iso           Build a private playable ISO with all three movies'
+	@echo '  demo-iso-verify    Verify an exported ISO offline'
 	@echo '  story              Build interactive Episode 1 with three local movies'
 	@echo '  story-study        Convert the long, COMMON and recap test movies'
 	@echo '  story-check        Play all six and test recovery on an isolated PPSSPP stick'
@@ -25,6 +30,7 @@ help:
 	@echo '  replay-check       Validate saved capture files without opening PPSSPP'
 	@echo '  review             Rebuild Azahar comparison and host audit in a new folder'
 	@echo '  gallery-builds     Compile all visual fixtures without opening an emulator'
+	@echo '  gallery-suit-check Compare accelerated galley poses after two cold starts'
 	@echo '  gallery-run        Capture 229 native views in PPSSPP'
 	@echo '  gallery-check      Compare normal and unculled frames in PPSSPP'
 	@echo '  gallery-coverage-check   Compare surface labels, including alpha coverage'
@@ -158,6 +164,27 @@ $(PACK_PARTS): build/Episode1/episode.bin tools/pages.py
 episode: $(PACK_PARTS)
 	$(MAKE) -C build/Episode1 -f ../../runtime/episode/psp.mk $(PSP_FLAGS)
 
+.PHONY: demo demo-kit demo-verify demo-disc demo-iso demo-iso-verify
+demo: $(PACK_PARTS)
+	mkdir -p build/episode-demo
+	$(MAKE) -C build/episode-demo -f ../../runtime/episode/psp.mk EPISODE_DEMO=1 $(PSP_FLAGS)
+
+demo-kit: demo story
+	$(PYTHON) tools/demo.py --run "$$RUN"
+
+demo-verify:
+	$(PYTHON) tools/demo.py --verify --run "$$RUN"
+
+demo-disc: $(PACK_PARTS)
+	mkdir -p build/episode-disc
+	$(MAKE) -C build/episode-disc -f ../../runtime/episode/psp.mk EPISODE_DEMO=1 EPISODE_DISC=1 $(PSP_FLAGS) episode.prx PARAM.SFO
+
+demo-iso: demo-disc story
+	$(PYTHON) tools/demo_iso.py --run "$$RUN"
+
+demo-iso-verify:
+	$(PYTHON) tools/demo_iso.py --verify --run "$$RUN"
+
 episode-smoke: $(PACK_PARTS)
 	mkdir -p build/episode-smoke
 	$(MAKE) -C build/episode-smoke -f ../../runtime/episode/psp.mk CAPTURE=1 $(PSP_FLAGS)
@@ -194,12 +221,16 @@ $(GALLERIES): $(PACK_PARTS)
 $(GALLERY_RUNS): %-run: %
 	$(PYTHON) tools/gallery.py --emulator "$$PPSSPP" --run "$$RUN" --build $* $(if $(filter 1,$(ACCELERATED)),--accelerated)
 
-.PHONY: gallery-check gallery-accelerated-check gallery-coverage-check gallery-accelerated
+.PHONY: gallery-check gallery-accelerated-check gallery-coverage-check gallery-accelerated gallery-suit-check
 gallery-accelerated:
 	$(MAKE) gallery-run ACCELERATED=1
 
 gallery-accelerated-check:
 	$(MAKE) gallery-check ACCELERATED=1
+	$(MAKE) gallery-suit-check RUN="$$RUN-suit"
+
+gallery-suit-check: gallery
+	$(PYTHON) tools/gallery.py --run "$$RUN" --emulator "$$PPSSPP" --suit
 
 gallery-coverage-check: GALLERY_PAIR = gallery-ids
 gallery-check: GALLERY_PAIR = gallery

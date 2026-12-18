@@ -4,6 +4,43 @@ Use one observed behavior or visible defect as the unit of work. Keep a control 
 
 [Setup and controls](../README.md) · [EP16 runtime and tests](IMPLEMENTATION.md) · [Reference capture](PARITY.md) · [Graphics work packages](GRAPHICS_OVERHAUL.md) · [Hardware evidence](PSP_HARDWARE.md) · [Production plan](PORT_PLAN.md)
 
+## Resume from a fresh clone
+
+Start in a new directory. For a source-only return, use Git, Python 3.10+, Make and a C11 host compiler. Review the two scripts under `.githooks/` before enabling them. A clone does not inherit the hooks setting.
+
+```sh
+git clone https://github.com/PowerBeef/RevelationsPSP.git
+cd RevelationsPSP
+git status --short --branch
+git config --local core.hooksPath .githooks
+make check
+make doctor
+```
+
+### With the private Playtest 02 backup
+
+Start with the backup's `RESTORE.md` for the exact source revision and offline Git bundle. Verify its checksums before extraction. Keep the backup outside the checkout. Restore only into a fresh checkout of that revision, before rebuilding or starting an emulator. Allow about 11 GiB for the extracted files plus working space for new captures. Preserve relative symbolic links under `build/take/native/`.
+
+The compact archive contains the US card, the reviewed Azahar take, the current EBOOTs, demo ZIPs and movie ISO, project save records, selected reviews, movie sessions and galley evidence. It omits most historical experiments, the SDK, emulator applications and saves on other devices. Some older run directories contain only savedata. A complete named run requires `capture.json`, and a completed review requires `review.json`.
+
+From the restored repository root, confirm the private files before rebuilding. These checks use the saved evidence and require no emulator launch. The ISO check uses `bsdtar`.
+
+```sh
+make doctor
+make demo-verify demo-iso-verify RUN=EP16-Playtest-02
+make replay-check RUN=ep16-playtest02-suit-resume
+make story-verify RUN=ep16-playtest02-full-vulkan
+make story-verify RUN=ep16-playtest02-suit-story
+```
+
+Open `build/reviews/ep16-playtest02-suit-resume-20261213T033800694986Z/review.md`. Expect 35 paired events and seven HUD intervals, with a maximum absolute timing difference of 65 ms. The recorded commit and dirty flag describe the original capture. Preserve them. Restoring the source does not change the capture's provenance. Use the [roadmap](PORT_PLAN.md#resume-ep16) for the next test.
+
+### With source only
+
+Use the [episode setup](../README.md#episode-build-and-tests) to configure your own verified US Rev. 00 image and a persistent PSPDEV installation. The temporary SDK used during development no longer exists. Confirm `psp-config --pspsdk-path` and the compiler check in `make doctor`. Use `make host-check` with the card and `make psp-builds` with the SDK. Build optional movies with `make story`. Choose fresh names for new demo exports and captures.
+
+A full parity review also needs the [original Azahar take](PARITY.md). Rebuilding the game cannot restore the recording, previous saves or the original baseline. Without that evidence, work on source or host checks, or record a separate control and describe its provenance. Keep the first new review independent if there is no earlier completed baseline.
+
 ## 1. Choose the shortest useful check
 
 Run commands from the root. `make help` lists the entry points. `make doctor` reads the local configuration, checks required executables, verifies the card hash when present and identifies the reviewed CTM and video. It installs nothing and opens no emulator. A dash means the capability needs attention only if the selected task uses it.
@@ -14,11 +51,14 @@ Run commands from the root. `make help` lists the entry points. `make doctor` re
 | One gameplay change during iteration | `make episode-test` | Runs the host game, geometry, combat, save recovery and audio tests against the locally cooked Episode 1 pack. |
 | Converter or runtime change ready for regression | `make host-check` | Runs `episode-test`, `test` including the deck pack check, `graphics-audit` and source checks. Requires the US image. Host counts do not establish hardware time. |
 | PSP builds only | `make psp-builds` | Builds the interactive game, full-route replay and focused replay. Output paths are under `build/Episode1`, `build/episode-smoke` and `build/encounter-smoke`. Only the first EBOOT is for play. |
+| Private playtest on several devices | `make demo` or `make demo-kit RUN=playtest-01`, then `make demo-verify RUN=playtest-01` for a kit | The [interactive demo](../README.md#private-playtest-demo) uses `REVE02DEMO`. Check the extracted EBOOT and both package layouts on isolated sticks. Record model, renderer, build checksum and checkpoint behavior. |
+| Single-file demo with movies | `make demo-iso RUN=disc-01`, then `make demo-iso-verify RUN=disc-01` | Requires libarchive `bsdtar`. Boot the ISO alone on a fresh stick, pause and skip the opening, inspect the drain and finish the encounter. Cold-load a demo checkpoint in each format. Preserve the regular and automated saves. |
 | Scene, movement, rendering or progression | `make replay RUN=hatch-control` | Builds the game and route replay. Runs PPSSPP with a fresh software-rendering profile and records the completed capture. |
 | Player, enemy, partner, encounter, audio or clock | `make replay-fight RUN=fight-control` | Includes the full route. A second stick records held-input failure, a normal retry and a complete winning attempt. Reserve about 1 GiB for a focused run and its review. |
 | Recheck a saved run | `make replay-check RUN=fight-control` | Rechecks the stored files and trace without launching PPSSPP, reading the original card or rebuilding. |
 | Compare with the reviewed Azahar take | `make review RUN=fight-control` | Builds a fresh local evidence folder, compares frames and durations, checks host/PSP agreement and generates videos for a focused run. Keep the captured EBOOTs in place. Requires the card, reviewed take, host compiler, FFmpeg and ffprobe. |
 | Visibility, props, lighting or shading | `make gallery-check RUN=color-a` and `make gallery-coverage-check RUN=ids-a` | Compare 229 native views with and without visibility rejection, then repeat with surface IDs. Run `make gallery-accelerated-check RUN=gpu-a` and `make gallery-coverage-check RUN=gpu-ids ACCELERATED=1` with fresh names. Keep the source counts in `geometry.txt`. `make gallery-builds` compiles only. |
+| Suit color after loading a save | `make gallery-suit-check RUN=suit-a` | Compare [three matched galley poses](IMPLEMENTATION.md#suit-color-after-a-cold-start) after deck and dining-room starts on Vulkan. The accelerated gallery check includes this test. Also cold-boot the interactive build with a dining-room save. |
 | Movie playback | `make story`, `make story-quick RUN=film-a`, `make story-check RUN=film-b` | First build the local route, then run the short control and the six full streams on isolated PPSSPP sticks. Recheck with `make story-verify RUN=film-b`. Inspect drops, starvation and lag separately from stream integrity. |
 | Movie alignment | `make story-reference RUN=sync-a` | Compare [clock-qualified Azahar excerpts](PARITY.md#drain-inspection-and-movies) to the audio, eye and selected delay for the galley and ending. Requires the local take and FFmpeg. |
 | Loader changes or damaged rooms | `make recovery-check RUN=storage-a` | Three injected failures on isolated sticks. Keep the known good game file untouched. |

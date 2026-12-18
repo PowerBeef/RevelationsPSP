@@ -352,6 +352,31 @@ static void bind_map(const Pack *p,const Batch *b,unsigned *last) {
     }
 }
 
+#if defined(EPISODE_STREAM) && !defined(CHECK_SURFACES) && !defined(DEFER_LEAD_MAP)
+// In PPSSPP 2.0 Vulkan a first bind after the dining room can corrupt just
+// the 256x256 level. Submit the complete chain before room textures. A bind
+// alone is deferred until a draw. The normal clear covers this one pixel.
+static void prepare_lead_map(const Pack *p) {
+    static const Character pixel[2] __attribute__((aligned(16)))={
+        {0,0,0xffffffff,0,0,0,0},{1,1,0xffffffff,1,1,0,0}
+    };
+    const Scene *actor=(const Scene *)(bytes(p)+p->actor);
+    lead_map_pending=false;
+    for (unsigned i=0;i<actor->count;i++) {
+        const Batch *b=actor->batch+i;
+        if (!(b->max_level&SUIT_MAP)) continue;
+        unsigned last=0;
+        sceGuEnable(GU_TEXTURE_2D);
+        sceGuDisable(GU_DEPTH_TEST);
+        bind_map(p,b,&last);
+        sceGuDrawArray(GU_SPRITES,GU_TEXTURE_16BIT|GU_COLOR_8888|GU_VERTEX_16BIT|GU_TRANSFORM_2D,
+                       2,NULL,pixel);
+        MEASURE(++sample.effect_draws; sample.effect_vertices+=2);
+        break;
+    }
+}
+#endif
+
 static inline void finish_scene(void) {
 #ifdef PROFILE
     unsigned bytes_used=sceGuFinish();
@@ -611,6 +636,9 @@ static void pose_tick(const Pack *p,const Game *g) {
 static void draw_game(const Pack *p, const Game *g, bool sound_ok) {
     sceGuStart(GU_DIRECT,list);
     stream_fence();
+#if defined(EPISODE_STREAM) && !defined(CHECK_SURFACES) && !defined(DEFER_LEAD_MAP)
+    if (lead_map_pending) prepare_lead_map(p);
+#endif
 #if defined(EPISODE_STREAM) && !defined(NO_DITHER)
     static const ScePspIMatrix4 dither={{-1,1,0,2},{2,0,1,-1},{0,2,-1,1},{1,-1,2,0}};
     sceGuSetDither(&dither);

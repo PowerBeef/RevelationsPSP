@@ -57,6 +57,26 @@ class Gallery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"incomplete"):
             gallery.compare("a","b")
 
+    def test_suit_compares_visible_pixels_after_distinct_starts(self):
+        deck=self.make("deck","gallery","1",pixel=33)/"stick"
+        dining=self.make("dining","gallery","1",pixel=34)/"stick"
+        for stick,pad in ((deck,0),(dining,65535)):
+            (stick/"test.raw").rename(stick/"entry.raw")
+            for i,pose in enumerate(("stand","walking","settled")):
+                row=pack("<512H",35+i,*([42]*479),*([pad]*32))
+                (stick/f"{pose}.raw").write_bytes(row*272)
+        self.assertEqual(gallery.suit_delta(deck,dining),dict(stand=0,walking=0,settled=0))
+        with (dining/"walking.raw").open("r+b") as f:
+            f.seek((185*512+140)*2)
+            f.write(pack("<H",144))
+        self.assertEqual(gallery.suit_delta(deck,dining),dict(stand=0,walking=1,settled=0))
+        (dining/"settled.raw").write_bytes(bytes(512*272*2))
+        with self.assertRaisesRegex(ValueError,"uniform"):
+            gallery.suit_delta(deck,dining)
+        (dining/"entry.raw").write_bytes((deck/"entry.raw").read_bytes())
+        with self.assertRaisesRegex(ValueError,"different starting rooms"):
+            gallery.suit_delta(deck,dining)
+
     def test_earlier_manifest_is_distinct_from_incomplete_runs(self):
         names=[f"v{i}" for i in range(147)]
         with patch.object(gallery,"VIEWS",names):

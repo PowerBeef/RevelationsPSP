@@ -4,6 +4,8 @@ Start with [the port development workflow](DEVELOPMENT.md). For a new run, use [
 
 [Open the report](../build/parity/index.html) · [Winning run side by side](../build/encounter/comparison.mp4) · [Failed grab and retry](../build/encounter/missed.mp4) · [PSP alone](../build/encounter/psp.mp4) · [Full reference](../build/take/reference.mp4)
 
+For Playtest 02 use the [restore checklist](DEVELOPMENT.md#resume-from-a-fresh-clone) and the completed `ep16-playtest02-suit-resume` review. The older standalone links above may be absent from a compact backup. The new review uses the same verified take. Regenerating a comparison requires the original CTM, video, frame links and timing data. A newly recorded attempt needs its own identity and measurements.
+
 ## Graphics review
 
 For a named review, open `graphics-audit/index.html` next to `parity/` inside the printed review directory. The standalone [graphics review](../build/graphics-audit/index.html) from `make graphics-audit` uses the older folders. Both check source PNG and raw PSP frame hashes against the paired report and exclude stale or missing pairs. Use **Wipe** to inspect the same region, then **Full PSP** to see the native viewport before the comparison crop. FFmpeg enables the full-width view and source texture previews. The video time and simulation time have separate origins. Pose and action phase still need review, especially at the drain.
